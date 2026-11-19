@@ -54,7 +54,7 @@ function matchNode<T>(
     return node.routes.size > 0 ? { node, params } : undefined;
   }
 
-  const segment = segments[index]!;
+  const segment = segments[index] ?? "";
 
   const staticChild = node.statics.get(segment);
   const staticMatch =
