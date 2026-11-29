@@ -13,5 +13,8 @@ export type {
 } from "./http/types.ts";
 
 export { created, json, jsonSerializer, noContent } from "./http/responses.ts";
+export type { ErrorDetail } from "./http/errors.ts";
+export { errorBody, HttpError } from "./http/errors.ts";
 export type { ContextPatch, Middleware, Next } from "./middleware/compose.ts";
 export { compose } from "./middleware/compose.ts";
+export { errors } from "./middleware/errors.ts";

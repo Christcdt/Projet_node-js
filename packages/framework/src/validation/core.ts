@@ -1,3 +1,5 @@
+import { HttpError } from "../http/errors.ts";
+
 export type Issue = Readonly<{ path: string; code: string; message: string }>; 
 export type Result<T> = { ok: true; value: T } | { ok: false; issues: readonly Issue[] };
 
@@ -19,7 +21,7 @@ export function schema<T>(runFn: (input: unknown, path: string) => Result<T>): S
         parse: (input: unknown) => {
         const result = runFn(input, "");
             if (!result.ok) {
-                throw new Error(`Validation failed: ${JSON.stringify(result.issues)}`);
+                throw new HttpError(400, "VALIDATION_ERROR", "Validation failed", result.issues);
         }
       return result.value;
     }
