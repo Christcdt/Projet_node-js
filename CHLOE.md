@@ -28,3 +28,38 @@ Vitest trouve les fichiers `*.test.ts` dans `packages/framework/test/`. Il charg
 - `setup.test.ts` vérifie que ces outils fonctionnent. Il ne teste pas l’application dans `apps/api/`.
 
 Le typecheck passe et les tests passent avec l’ordre aléatoire activé. La couverture reste à 100 % sur zéro élément tant que le point d’entrée du framework ne contient pas de code exécutable.
+
+À cette date, le typecheck passait. Le framework ne contenait encore qu’un point d’entrée, et l’API n’avait pas encore de code TypeScript.
+
+## Travail réalisé le 29 novembre 2026
+
+J’ai ajouté la composition des middlewares HTTP :
+
+- J’ai créé `packages/framework/src/middleware/compose.ts` avec les types `ContextPatch`, `Next` et `Middleware`, puis `compose()` pour exécuter les middlewares en chaîne autour du contrôleur.
+- Chaque appel à `next()` continue avec le contexte courant ou avec une copie enrichie par `body`, `user` et `files`. Un second appel à `next()` pour le même niveau rejette la promesse avec une erreur.
+- J’ai exporté `compose` et ses types depuis le point d’entrée du framework.
+- J’ai ajouté `packages/framework/test/middleware/compose.test.ts` : les tests vérifient l’ordre avant/après, la transmission du contexte sans mutation et l’erreur en cas de double appel à `next()`.
+- J’ai complété `packages/framework/test/validation/validation.test.ts` pour couvrir les validateurs déjà présents : sans ces cas, `npm test` échouait sur le seuil de couverture globale à 100 %.
+- `npm test` passe avec 28 tests et 100 % de couverture ; `npm run typecheck` passe également.
+
+
+J’ai centralisé la gestion des erreurs HTTP dans le framework :
+
+- J’ai ajouté `packages/framework/src/http/errors.ts` avec `HttpError`, le type `ErrorDetail` et `errorBody()`. Les erreurs HTTP peuvent porter un statut, un code, un message, des détails de validation et des en-têtes.
+- J’ai ajouté `packages/framework/src/middleware/errors.ts`. Le middleware attend `next()` dans un `try/catch` et convertit les erreurs en réponses JSON au format `{ error: { code, message, details } }`. Il conserve le statut et les en-têtes d’une `HttpError`.
+- En production, les erreurs qui ne sont pas des `HttpError` renvoient `500` avec le message « Erreur interne ». L’erreur originale est envoyée au journal serveur ; en développement et en test, son message reste visible.
+- `schema.parse()` lève maintenant une `HttpError` 400 avec le code `VALIDATION_ERROR` et les problèmes dans `details`. Le middleware renvoie ainsi les erreurs de validation dans le format commun.
+- J’ai exporté ces nouveaux types et fonctions depuis `packages/framework/src/index.ts`.
+- J’ai ajouté des tests pour `HttpError`, `Error`, les valeurs levées non `Error`, les erreurs de validation, le masquage des erreurs internes en production et une exception levée après `await next()`.
+
+`npm test` passe avec 35 tests et 100 % de couverture ; `npm run typecheck` passe également. Le dépôt ne contient pas encore de routeur ni de point d’entrée serveur : l’ajout de `errors()` à leur chaîne de traitement reste à vérifier quand ces composants seront créés.
+
+J’ai ajouté l’écriture des réponses HTTP au kernel et la lecture limitée des corps JSON :
+
+- `packages/framework/src/kernel/node-adapter.ts` fournit `writeResponse()`. Il attend la réponse complète, sérialise le contenu avant `writeHead()` et écrit uniquement la réponse finale. Un rejet ou une erreur de sérialisation produit le 500 générique de dernier recours.
+- L’adaptateur vérifie `headersSent` et `writableEnded` avant d’écrire. Il prend en charge les réponses HEAD sans corps en gardant `Content-Length`, les réponses vides et les flux ; si le client ferme la connexion, le flux est détruit, et une erreur de flux détruit la réponse.
+- `packages/framework/src/middleware/body.ts` fournit `readBody()` et `body()`. La lecture compte les octets des morceaux reçus et lève une `HttpError` 413 dès que la limite est franchie. Les corps `application/json` sont analysés en `unknown`; un JSON invalide produit une 400. Les corps vides transmettent `undefined`, tandis que les autres types, dont multipart, restent disponibles pour les middlewares suivants.
+- J’ai exporté `writeResponse`, `body` et `readBody` depuis `packages/framework/src/index.ts`.
+- Les tests couvrent le court-circuit, la réponse finale après `next()`, le rejet asynchrone différé sans `unhandledRejection`, l’erreur de sérialisation, HEAD, les flux, le comptage des octets, l’arrêt à la limite, le JSON invalide, les corps vides et multipart.
+
+`npm test` passe avec 56 tests et 100 % de couverture ; `npm run typecheck` passe également.
