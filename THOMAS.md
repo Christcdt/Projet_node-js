@@ -1,5 +1,17 @@
 # Thomas
 
+## Travail réalisé le 29 novembre 2026 — 2.7
+
+Sur la branche `2.7/kernel-query-params-inject`, j'ai livré le kernel, les paramètres de requête et `inject()` :
+
+- `packages/framework/src/http/query.ts` : `queryParams(search)` enveloppe `URLSearchParams` en objet figé (`get`, `getAll`, `has`, `int`, `toObject`). `int` utilise `Number` + `Number.isSafeInteger`, donc `12abc` retourne la valeur par défaut et non 12.
+- `packages/framework/src/kernel/kernel.ts` : `createKernel({ config, middleware, database, disposables, createServer })` expose `boot`, `stop` et `handle`. `createHandler(table, config, globals)` est la partie pure et testable : elle résout le chemin, construit le `Context` (params, query, `ctx.url`, `route.name/version/pattern`, `allowedMethods`) et compose les middlewares globaux + ceux de la route. Pour 404, 405 et 400, les middlewares globaux s'exécutent quand même avec un contrôleur qui lève une `HttpError` (405 avec en-tête `Allow`).
+- `stop(timeoutMs)` ferme le serveur, coupe les connexions inactives avec `closeIdleConnections`, force les connexions restantes avec `closeAllConnections` après le délai, puis ferme la base et dispose les ressources.
+- `toRawRequest` dans `node-adapter.ts` convertit `IncomingMessage` en `RawRequest` (en-têtes en minuscules, tableaux joints, adresse IP du socket) ; `nodeServer` est la fabrique par défaut du kernel.
+- `test/helpers/inject.ts` : `inject(kernel, req)` appelle `handle()` sans ouvrir de port et lit le corps sérialisé ou en flux.
+
+Les tests prouvent l'ordre global → groupe externe → groupe interne → route via `inject()`, le format d'erreur unique pour 404/405/400, le démarrage sur un vrai serveur port 0, l'arrêt gracieux et l'arrêt forcé après délai. `npm run typecheck` et `npm test` passent avec une couverture à 100 %.
+
 ## Travail réalisé le 29 novembre 2026 — 2.5
 
 Sur la branche `2.5/noms-url-et-versions`, j'ai implémenté les noms de routes, la génération d'URL et le versionnement :
