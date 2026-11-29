@@ -44,9 +44,10 @@ export function compilePattern(path: string): readonly Segment[] {
         );
       }
 
-      const name = match[1] ?? "";
+      const closingIndex = part.indexOf("}");
       const star = match[2] === "*";
-      const suffix = match[3] ?? "";
+      const name = part.slice(1, closingIndex - Number(star));
+      const suffix = part.slice(closingIndex + 1);
 
       if (seen.has(name)) {
         throw new RouteError(path, `Paramètre {${name}} dupliqué`);
