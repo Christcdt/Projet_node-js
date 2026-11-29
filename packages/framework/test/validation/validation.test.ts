@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { HttpError } from "../../src/http/errors.ts";
 import { fail, schema } from "../../src/validation/core.ts";
 import { boolean, date, int, number, string } from "../../src/validation/scalars.ts";
 
@@ -16,16 +17,26 @@ describe("schema", () => {
     expect(valueSchema.parse("ok")).toBe(":ok");
   });
 
-  it("lance une erreur contenant les problèmes lorsque parse échoue", () => {
+  it("lance une HttpError structurée lorsque parse échoue", () => {
     const invalidSchema = schema(() => fail("name", "type", "doit être une chaîne"));
 
     expect(invalidSchema.safeParse(null)).toEqual({
       ok: false,
       issues: [{ path: "name", code: "type", message: "doit être une chaîne" }],
     });
-    expect(() => invalidSchema.parse(null)).toThrow(
-      'Validation failed: [{"path":"name","code":"type","message":"doit être une chaîne"}]',
-    );
+    let thrown: unknown;
+    try {
+      invalidSchema.parse(null);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(HttpError);
+    expect(thrown).toMatchObject({
+      status: 400,
+      code: "VALIDATION_ERROR",
+      message: "Validation failed",
+      details: [{ path: "name", code: "type", message: "doit être une chaîne" }],
+    });
   });
 });
 
