@@ -39,4 +39,5 @@ J’ai ajouté la composition des middlewares HTTP :
 - Chaque appel à `next()` continue avec le contexte courant ou avec une copie enrichie par `body`, `user` et `files`. Un second appel à `next()` pour le même niveau rejette la promesse avec une erreur.
 - J’ai exporté `compose` et ses types depuis le point d’entrée du framework.
 - J’ai ajouté `packages/framework/test/middleware/compose.test.ts` : les tests vérifient l’ordre avant/après, la transmission du contexte sans mutation et l’erreur en cas de double appel à `next()`.
-- `npm run typecheck` passe et les trois tests de composition passent avec Vitest.
+- J’ai complété `packages/framework/test/validation/validation.test.ts` pour couvrir les validateurs déjà présents : sans ces cas, `npm test` échouait sur le seuil de couverture globale à 100 %.
+- `npm test` passe avec 28 tests et 100 % de couverture ; `npm run typecheck` passe également.
