@@ -27,6 +27,7 @@ export type {
   RouteOptions,
   RouteTable,
 } from "./routing/route.ts";
+export { buildUrl } from "./routing/url.ts";
 export type { ErrorDetail } from "./http/errors.ts";
 export { errorBody, HttpError } from "./http/errors.ts";
 export type { ContextPatch, Middleware, Next } from "./middleware/compose.ts";

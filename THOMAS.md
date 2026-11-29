@@ -1,5 +1,16 @@
 # Thomas
 
+## Travail réalisé le 29 novembre 2026 — 2.5
+
+Sur la branche `2.5/noms-url-et-versions`, j'ai implémenté les noms de routes, la génération d'URL et le versionnement :
+
+- J'ai ajouté `packages/framework/src/routing/url.ts` : `buildUrl(table, name, values)` reconstruit l'URL à partir des segments compilés à `freeze()`. Les paramètres sont encodés avec `encodeURIComponent` (jamais `encodeURI`, qui laisse passer `/` et `?`), les fins de chemin `{path*}` encodent chaque segment mais gardent les séparateurs, et les suffixes (`{id}.json`) sont rattachés à la valeur.
+- Les erreurs citent la route et le paramètre : nom inconnu, paramètre manquant ou vide lèvent une `RouteError` explicite.
+- Le versionnement (`RTE-07`) : `version?: number | false` sur les routes et `version?: number` sur les groupes. Dans `freeze({ defaultVersion })`, la version la plus proche gagne : la route, puis le groupe le plus interne, puis la valeur par défaut de la configuration. Le chemin est préfixé par `/v{n}`, sauf pour `version: false` (routes de sondes comme `/health`). Les doublons de nom entre versions sont résolus par le préfixe de groupe (`as: "v2."`).
+- `BuiltRoute` conserve `version` et `segments` pour que la génération applique exactement le même encodage que la résolution : l'aller-retour `resolve(buildUrl(...))` est vérifié en test, y compris avec une valeur contenant `a/b ?c`.
+
+Les tests couvrent l'aller-retour, les cas d'erreur, la priorité route > groupe > défaut, le changement de version par défaut et les routes sans version. `npm run typecheck` et `npm test` passent avec une couverture à 100 %.
+
 ## Travail réalisé le 29 novembre 2026 — 2.1
 
 Sur la branche `2.1/registre-route-et-groupes`, j'ai implémenté le registre statique de routes et les groupes imbriqués :
