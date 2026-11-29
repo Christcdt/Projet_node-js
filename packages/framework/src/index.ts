@@ -23,6 +23,13 @@ export { compose } from "./middleware/compose.ts";
 export type { RouteDefinition, RouteMethod, RouteNode } from "./routing/tree.ts";
 export type { Resolution } from "./routing/resolve.ts";
 export { body, readBody } from "./middleware/body.ts";
+export { Route } from "./routing/route.ts";
+export type {
+  BuiltRoute,
+  GroupOptions,
+  RouteOptions,
+  RouteTable,
+} from "./routing/route.ts";
 export type { FrameworkConfig } from "./config/types.ts";
 export { ConfigError, defineConfig, validateConfig } from "./config/validate.ts";
 export { errors } from "./middleware/errors.ts";

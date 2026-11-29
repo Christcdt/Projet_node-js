@@ -1,5 +1,16 @@
 # Thomas
 
+## Travail réalisé le 29 novembre 2026 — 2.1
+
+Sur la branche `2.1/registre-route-et-groupes`, j'ai implémenté le registre statique de routes et les groupes imbriqués :
+
+- J'ai ajouté `packages/framework/src/routing/route.ts` : `Route.get/post/put/patch/delete/head/options` enregistrent des brouillons et renvoient un builder chaînable avec `.name()` ; `Route.clear()` vide les brouillons et la pile de groupes ; `Route.freeze()` construit la table définitive (`routes`, arbre de résolution, index `byName`) et détecte les noms dupliqués avec une `RouteError` citant les deux routes.
+- `Route.group({ prefix, as, middleware }, declare)` empile les options, exécute le callback et dépile dans un `finally`, de sorte qu'un groupe en échec ne fuit pas son préfixe.
+- À la construction, les préfixes, middlewares et préfixes de nom se concatènent dans l'ordre de la pile (groupe externe → interne → route), et les barres obliques doubles ou finales sont normalisées.
+- La table figée alimente directement l'arbre de résolution de 1.9 : `resolve(table.tree, ...)` retrouve les routes construites, avec leurs paramètres.
+
+Les tests couvrent la déclaration fluide, le vidage du registre, trois niveaux de groupes imbriqués (chemin, ordre des middlewares vérifié via `compose`, nom final), les doublons de nom à `freeze()`, les routes anonymes et la normalisation des chemins. `npm run typecheck` et `npm test` passent avec une couverture à 100 %.
+
 ## Travail réalisé le 23 novembre 2026 — 1.5
 
 Sur la branche `1.5/compilation-des-motifs`, j’ai implémenté la compilation des motifs de routes :
