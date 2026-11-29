@@ -1,12 +1,13 @@
 import type { Controller, HttpMethod } from "../http/types.ts";
 import type { Middleware } from "../middleware/compose.ts";
-import { RouteError } from "./pattern.ts";
+import { compilePattern, RouteError } from "./pattern.ts";
+import type { Segment } from "./pattern.ts";
 import { createRouteTree } from "./tree.ts";
 import type { RouteNode } from "./tree.ts";
 
 export type RouteOptions = Readonly<{
   middleware?: readonly Middleware[];
-  version?: number;
+  version?: number | false;
 }>;
 
 export type GroupOptions = Readonly<{
@@ -21,6 +22,7 @@ export type BuiltRoute = Readonly<{
   path: string;
   name: string | undefined;
   version: number | false;
+  segments: readonly Segment[];
   middleware: readonly Middleware[];
   controller: Controller;
 }>;
@@ -98,15 +100,19 @@ function buildTable(
       draft.name === undefined
         ? undefined
         : draft.groups.map((g) => g.as ?? "").join("") + draft.name;
-    const groupVersion = draft.groups.reduce<number | undefined>(
-      (version, group) => group.version ?? version,
-      undefined,
-    );
+    const version =
+      draft.opts.version ??
+      [...draft.groups]
+        .reverse()
+        .find((g) => g.version !== undefined)?.version ??
+      opts.defaultVersion;
+    const fullPath = version === false ? path : `/v${version}${path}`;
     const built: BuiltRoute = {
       method: draft.method,
-      path,
+      path: fullPath,
       name,
-      version: draft.opts.version ?? groupVersion ?? opts.defaultVersion,
+      version,
+      segments: compilePattern(fullPath),
       middleware: [
         ...draft.groups.flatMap((g) => g.middleware ?? []),
         ...(draft.opts.middleware ?? []),

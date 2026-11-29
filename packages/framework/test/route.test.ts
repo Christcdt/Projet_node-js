@@ -28,14 +28,14 @@ test("registers routes fluently and freeze exposes them in the table", () => {
   expect(table.routes).toHaveLength(7);
   expect(table.routes[0]).toMatchObject({
     method: "GET",
-    path: "/journeys",
+    path: "/v1/journeys",
     name: "journeys.index",
     version: 1,
     middleware: [],
   });
-  expect(table.byName.get("journeys.index")?.path).toBe("/journeys");
-  expect(resolve(table.tree, "GET", "/journeys").kind).toBe("found");
-  expect(resolve(table.tree, "DELETE", "/journeys/42")).toMatchObject({
+  expect(table.byName.get("journeys.index")?.path).toBe("/v1/journeys");
+  expect(resolve(table.tree, "GET", "/v1/journeys").kind).toBe("found");
+  expect(resolve(table.tree, "DELETE", "/v1/journeys/42")).toMatchObject({
     kind: "found",
     params: { journeyId: "42" },
   });
@@ -53,7 +53,7 @@ test("clear empties drafts and the group stack so freeze returns an empty table"
   const table = freeze();
   expect(table.routes).toEqual([]);
   expect(table.byName.size).toBe(0);
-  expect(resolve(table.tree, "GET", "/journeys").kind).toBe("not-found");
+  expect(resolve(table.tree, "GET", "/v1/journeys").kind).toBe("not-found");
 });
 
 test("a failed group unwinds its prefix for following routes", () => {
@@ -63,7 +63,7 @@ test("a failed group unwinds its prefix for following routes", () => {
     }),
   ).toThrow("boom");
   Route.get("/after", controller);
-  expect(freeze().routes[0]?.path).toBe("/after");
+  expect(freeze().routes[0]?.path).toBe("/v1/after");
 });
 
 test("nested groups concatenate prefixes, middleware order and name prefixes", async () => {
@@ -93,12 +93,12 @@ test("nested groups concatenate prefixes, middleware order and name prefixes", a
 
   const table = freeze();
   const store = table.byName.get("journeys.steps.store");
-  expect(store?.path).toBe("/journeys/{journeyId}/steps/{stepId}");
+  expect(store?.path).toBe("/v1/journeys/{journeyId}/steps/{stepId}");
   expect(table.byName.get("journeys.steps.move")?.path).toBe(
-    "/journeys/{journeyId}/steps/{stepId}/position",
+    "/v1/journeys/{journeyId}/steps/{stepId}/position",
   );
 
-  const found = resolve(table.tree, "POST", "/journeys/7/steps/3");
+  const found = resolve(table.tree, "POST", "/v1/journeys/7/steps/3");
   expect(found.kind).toBe("found");
   if (found.kind !== "found") return;
   const route = found.route.handler;
@@ -122,8 +122,8 @@ test("unnamed routes never collide and groups without options keep paths clean",
   });
   const table = freeze();
   expect(table.byName.has("undefined")).toBe(false);
-  expect(table.byName.get("b")?.path).toBe("/b");
-  expect(resolve(table.tree, "GET", "/a").kind).toBe("found");
+  expect(table.byName.get("b")?.path).toBe("/v1/b");
+  expect(resolve(table.tree, "GET", "/v1/a").kind).toBe("found");
 });
 
 test("double slashes and trailing slashes are normalized at build time", () => {
@@ -131,8 +131,8 @@ test("double slashes and trailing slashes are normalized at build time", () => {
     Route.get("//{id}//", controller).name("show");
   });
   const table = freeze();
-  expect(table.byName.get("show")?.path).toBe("/journeys/{id}");
-  Route.get("/", controller);
+  expect(table.byName.get("show")?.path).toBe("/v1/journeys/{id}");
+  Route.get("/", controller, { version: false });
   const again = freeze();
   expect(again.routes.some((r) => r.path === "/")).toBe(true);
 });

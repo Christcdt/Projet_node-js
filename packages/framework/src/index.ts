@@ -30,6 +30,7 @@ export type {
   RouteTable,
 } from "./routing/route.ts";
 export { body, readBody } from "./middleware/body.ts";
+export { buildUrl } from "./routing/url.ts";
 export type { FrameworkConfig } from "./config/types.ts";
 export { ConfigError, defineConfig, validateConfig } from "./config/validate.ts";
 export { errors } from "./middleware/errors.ts";
