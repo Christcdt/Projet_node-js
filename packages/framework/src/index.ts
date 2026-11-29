@@ -20,6 +20,13 @@ export { resolve, splitPath } from "./routing/resolve.ts";
 export type { Segment } from "./routing/pattern.ts";
 export type { RouteDefinition, RouteMethod, RouteNode } from "./routing/tree.ts";
 export type { Resolution } from "./routing/resolve.ts";
+export { Route } from "./routing/route.ts";
+export type {
+  BuiltRoute,
+  GroupOptions,
+  RouteOptions,
+  RouteTable,
+} from "./routing/route.ts";
 export type { ErrorDetail } from "./http/errors.ts";
 export { errorBody, HttpError } from "./http/errors.ts";
 export type { ContextPatch, Middleware, Next } from "./middleware/compose.ts";
