@@ -13,6 +13,7 @@ export type GroupOptions = Readonly<{
   prefix?: string;
   as?: string;
   middleware?: readonly Middleware[];
+  version?: number;
 }>;
 
 export type BuiltRoute = Readonly<{
@@ -97,11 +98,15 @@ function buildTable(
       draft.name === undefined
         ? undefined
         : draft.groups.map((g) => g.as ?? "").join("") + draft.name;
+    const groupVersion = draft.groups.reduce<number | undefined>(
+      (version, group) => group.version ?? version,
+      undefined,
+    );
     const built: BuiltRoute = {
       method: draft.method,
       path,
       name,
-      version: draft.opts.version ?? opts.defaultVersion,
+      version: draft.opts.version ?? groupVersion ?? opts.defaultVersion,
       middleware: [
         ...draft.groups.flatMap((g) => g.middleware ?? []),
         ...(draft.opts.middleware ?? []),
