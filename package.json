@@ -20,6 +20,10 @@
   ],
   "main": "index.ts",
   "scripts": {
+    "dev": "tsx watch apps/api/src/main.ts",
+    "build": "rolldown -c rolldown.config.ts",
+    "start": "node dist/main.js",
+    "check": "npm run typecheck && npm run test && npm run build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
