@@ -15,8 +15,9 @@ export { created, json, jsonSerializer, noContent } from "./http/responses.ts";
 export { compilePattern, RouteError } from "./routing/pattern.ts";
 export { createRouteTree, insertRoute } from "./routing/tree.ts";
 export { resolve, splitPath } from "./routing/resolve.ts";
-
 export type { Segment } from "./routing/pattern.ts";
+export type { ErrorDetail } from "./http/errors.ts";
+export { errorBody, HttpError } from "./http/errors.ts";
 export type { ContextPatch, Middleware, Next } from "./middleware/compose.ts";
 export { compose } from "./middleware/compose.ts";
 export type { RouteDefinition, RouteMethod, RouteNode } from "./routing/tree.ts";
@@ -28,10 +29,8 @@ export type {
   RouteOptions,
   RouteTable,
 } from "./routing/route.ts";
+export { body, readBody } from "./middleware/body.ts";
 export type { FrameworkConfig } from "./config/types.ts";
 export { ConfigError, defineConfig, validateConfig } from "./config/validate.ts";
-export type { ErrorDetail } from "./http/errors.ts";
-export { errorBody, HttpError } from "./http/errors.ts";
-export { body, readBody } from "./middleware/body.ts";
 export { errors } from "./middleware/errors.ts";
 export { writeResponse } from "./kernel/node-adapter.ts";
