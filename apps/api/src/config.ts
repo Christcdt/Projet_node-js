@@ -1,4 +1,4 @@
-import { defineConfig } from "@carnet/framework";
+import { defineConfig } from "@carnet/framework/";
 
 export default defineConfig({
   env: process.env.NODE_ENV ?? "development",

@@ -105,3 +105,44 @@ describe("validateConfig : erreurs", () => {
     expect(error.name).toBe("ConfigError");
   });
 });
+
+describe("validateConfig : chaque champ, absent et mauvais type", () => {
+  const sections: Record<string, object> = {
+    server: ok.server,
+    database: ok.database,
+    auth: ok.auth,
+    cors: ok.cors,
+    uploads: ok.uploads,
+    rateLimit: ok.rateLimit,
+    body: ok.body,
+    api: ok.api,
+  };
+
+  const champs: [string, string, unknown][] = [
+    ["server", "port", "abc"],
+    ["database", "url", 12],
+    ["auth", "jwtSecret", 12],
+    ["auth", "tokenTtlSeconds", "abc"],
+    ["auth", "bcryptCost", "abc"],
+    ["cors", "enabled", "abc"],
+    ["uploads", "dir", 12],
+    ["uploads", "maxBytes", "abc"],
+    ["rateLimit", "max", "abc"],
+    ["rateLimit", "windowMs", "abc"],
+    ["body", "maxBytes", "abc"],
+    ["api", "defaultVersion", "abc"],
+  ];
+
+  for (const [section, key, mauvais] of champs) {
+    const prefixe = `Configuration invalide : ${section}.${key} :`;
+    const avec = (valeur: unknown) => run({ [section]: { ...sections[section], [key]: valeur } });
+
+    it(`${section}.${key} absent`, () => {
+      expect(() => avec(undefined)).toThrow(`${prefixe} requis`);
+    });
+
+    it(`${section}.${key} de mauvais type`, () => {
+      expect(() => avec(mauvais)).toThrow(prefixe);
+    });
+  }
+});
