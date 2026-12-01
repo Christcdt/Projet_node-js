@@ -22,6 +22,8 @@ export type { ContextPatch, Middleware, Next } from "./middleware/compose.ts";
 export { compose } from "./middleware/compose.ts";
 export type { RouteDefinition, RouteMethod, RouteNode } from "./routing/tree.ts";
 export type { Resolution } from "./routing/resolve.ts";
+export { body, readBody } from "./middleware/body.ts";
 export type { FrameworkConfig } from "./config/types.ts";
 export { ConfigError, defineConfig, validateConfig } from "./config/validate.ts";
 export { errors } from "./middleware/errors.ts";
+export { writeResponse } from "./kernel/node-adapter.ts";
