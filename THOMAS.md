@@ -1,5 +1,28 @@
 # Thomas
 
+## Travail réalisé le 29 novembre 2026 — 2.7
+
+Sur la branche `2.7/kernel-query-params-inject`, j'ai livré le kernel, les paramètres de requête et `inject()` :
+
+- `packages/framework/src/http/query.ts` : `queryParams(search)` enveloppe `URLSearchParams` en objet figé (`get`, `getAll`, `has`, `int`, `toObject`). `int` utilise `Number` + `Number.isSafeInteger`, donc `12abc` retourne la valeur par défaut et non 12.
+- `packages/framework/src/kernel/kernel.ts` : `createKernel({ config, middleware, database, disposables, createServer })` expose `boot`, `stop` et `handle`. `createHandler(table, config, globals)` est la partie pure et testable : elle résout le chemin, construit le `Context` (params, query, `ctx.url`, `route.name/version/pattern`, `allowedMethods`) et compose les middlewares globaux + ceux de la route. Pour 404, 405 et 400, les middlewares globaux s'exécutent quand même avec un contrôleur qui lève une `HttpError` (405 avec en-tête `Allow`).
+- `stop(timeoutMs)` ferme le serveur, coupe les connexions inactives avec `closeIdleConnections`, force les connexions restantes avec `closeAllConnections` après le délai, puis ferme la base et dispose les ressources.
+- `toRawRequest` dans `node-adapter.ts` convertit `IncomingMessage` en `RawRequest` (en-têtes en minuscules, tableaux joints, adresse IP du socket) ; `nodeServer` est la fabrique par défaut du kernel.
+- `test/helpers/inject.ts` : `inject(kernel, req)` appelle `handle()` sans ouvrir de port et lit le corps sérialisé ou en flux.
+
+Les tests prouvent l'ordre global → groupe externe → groupe interne → route via `inject()`, le format d'erreur unique pour 404/405/400, le démarrage sur un vrai serveur port 0, l'arrêt gracieux et l'arrêt forcé après délai. `npm run typecheck` et `npm test` passent avec une couverture à 100 %.
+
+## Travail réalisé le 29 novembre 2026 — 2.5
+
+Sur la branche `2.5/noms-url-et-versions`, j'ai implémenté les noms de routes, la génération d'URL et le versionnement :
+
+- J'ai ajouté `packages/framework/src/routing/url.ts` : `buildUrl(table, name, values)` reconstruit l'URL à partir des segments compilés à `freeze()`. Les paramètres sont encodés avec `encodeURIComponent` (jamais `encodeURI`, qui laisse passer `/` et `?`), les fins de chemin `{path*}` encodent chaque segment mais gardent les séparateurs, et les suffixes (`{id}.json`) sont rattachés à la valeur.
+- Les erreurs citent la route et le paramètre : nom inconnu, paramètre manquant ou vide lèvent une `RouteError` explicite.
+- Le versionnement (`RTE-07`) : `version?: number | false` sur les routes et `version?: number` sur les groupes. Dans `freeze({ defaultVersion })`, la version la plus proche gagne : la route, puis le groupe le plus interne, puis la valeur par défaut de la configuration. Le chemin est préfixé par `/v{n}`, sauf pour `version: false` (routes de sondes comme `/health`). Les doublons de nom entre versions sont résolus par le préfixe de groupe (`as: "v2."`).
+- `BuiltRoute` conserve `version` et `segments` pour que la génération applique exactement le même encodage que la résolution : l'aller-retour `resolve(buildUrl(...))` est vérifié en test, y compris avec une valeur contenant `a/b ?c`.
+
+Les tests couvrent l'aller-retour, les cas d'erreur, la priorité route > groupe > défaut, le changement de version par défaut et les routes sans version. `npm run typecheck` et `npm test` passent avec une couverture à 100 %.
+
 ## Travail réalisé le 29 novembre 2026 — 2.1
 
 Sur la branche `2.1/registre-route-et-groupes`, j'ai implémenté le registre statique de routes et les groupes imbriqués :
@@ -48,6 +71,22 @@ Sur la branche `1.2/contrat-context-controller-httpresponse`, j’ai défini le 
 - J’ai complété la configuration TypeScript stricte pour typer `Buffer` et `Readable`, et contrôler les propriétés optionnelles ainsi que les accès par index.
 
 Le typecheck passe avec `npm run typecheck`. La commande `npm test` est encore factice ; la suite de tests sera ajoutée dans un ticket ultérieur.
+
+```bash
+npm ci
+npm run typecheck
+npm test # commande actuellement factice, à remplacer par le ticket Vitest prévu dans le planning
+```
+
+## Travail réalisé le 23 novembre 2026 — 1.9
+
+Sur la branche `1.9/arbre-de-resolution-404-405`, j’ai construit l’arbre de résolution des routes avec les réponses 404 et 405 :
+
+- J’ai ajouté `packages/framework/src/routing/tree.ts` : `RouteDefinition` associe une méthode, un chemin et un handler générique ; `createRouteTree()` et `insertRoute()` construisent un arbre par segment, avec les routes statiques dans une `Map` et les paramètres ainsi que la fin de chemin séparés. Les doublons de méthode sur un même chemin et les paramètres incompatibles lèvent une `RouteError`.
+- J’ai ajouté `packages/framework/src/routing/resolve.ts` : les littéraux sont essayés avant les paramètres, puis la fin de chemin ; les paramètres sont décodés après découpage, donc `%2F` reste dans un seul segment ; un encodage invalide retourne `bad-request`, destiné à devenir une réponse 400 ; le résultat est une union `found`, `method-not-allowed`, `not-found` ou `bad-request` ; `HEAD` retombe sur la route `GET` et `Allow` inclut `HEAD` lorsque `GET` est disponible.
+- J’ai exporté les types et fonctions publiques depuis `packages/framework/src/index.ts`.
+
+Le typecheck passe avec `npm run typecheck`. J’ai aussi vérifié le comportement avec `npx tsx` : priorité statique, paramètres décodés, fin de chemin, 404, 405 avec `Allow`, `HEAD`, encodage invalide et doublon de route. Les tests Vitest seront ajoutés quand l’infrastructure `SET-03` sera disponible.
 
 ```bash
 npm ci

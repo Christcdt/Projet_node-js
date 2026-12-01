@@ -30,7 +30,18 @@ export type {
   RouteTable,
 } from "./routing/route.ts";
 export { body, readBody } from "./middleware/body.ts";
+export { buildUrl } from "./routing/url.ts";
 export type { FrameworkConfig } from "./config/types.ts";
 export { ConfigError, defineConfig, validateConfig } from "./config/validate.ts";
+export { queryParams } from "./http/query.ts";
+export type {
+  Dispatch,
+  Kernel,
+  KernelDatabase,
+  KernelOptions,
+  RawRequest,
+} from "./kernel/kernel.ts";
+export { createHandler, createKernel } from "./kernel/kernel.ts";
+export { nodeServer } from "./kernel/node-adapter.ts";
 export { errors } from "./middleware/errors.ts";
 export { writeResponse } from "./kernel/node-adapter.ts";
