@@ -1,8 +1,10 @@
 import { Buffer } from "node:buffer";
-import type { ServerResponse } from "node:http";
+import { createServer } from "node:http";
+import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { errorBody } from "../http/errors.ts";
 import { json } from "../http/responses.ts";
 import type { HttpMethod, HttpResponse } from "../http/types.ts";
+import type { Dispatch, RawRequest } from "./kernel.ts";
 
 const hasHeader = (headers: Readonly<Record<string, string>>, name: string): boolean =>
   Object.keys(headers).some((header) => header.toLowerCase() === name);
@@ -71,3 +73,23 @@ export async function writeResponse(
 
   res.end(method === "HEAD" ? undefined : payload);
 }
+
+export const toRawRequest = (req: IncomingMessage): RawRequest => {
+  const headers: Record<string, string | undefined> = {};
+  for (const [name, value] of Object.entries(req.headers)) {
+    headers[name] = Array.isArray(value) ? value.join(", ") : value;
+  }
+  return {
+    method: (req.method ?? "GET") as HttpMethod,
+    url: req.url ?? "/",
+    headers,
+    ip: req.socket.remoteAddress ?? "",
+    body: req,
+  };
+};
+
+export const nodeServer = (dispatch: Dispatch): Server =>
+  createServer((req, res) => {
+    const raw = toRawRequest(req);
+    void writeResponse(res, dispatch(raw), raw.method);
+  });
