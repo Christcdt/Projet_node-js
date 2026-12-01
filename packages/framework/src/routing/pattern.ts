@@ -16,6 +16,23 @@ export type Segment =
 const PARAM = /^\{([A-Za-z_][A-Za-z0-9_]*)(\*)?\}([^{}]*)$/;
 const EMPTY_PARAM = /^\{\*?\}$/;
 
+function unpairedBraceMessage(part: string): string | undefined {
+  let depth = 0;
+
+  for (const character of part) {
+    if (character === "{") {
+      depth += 1;
+    } else if (character === "}") {
+      if (depth === 0) {
+        return "Accolade fermante sans ouverture";
+      }
+      depth -= 1;
+    }
+  }
+
+  return depth > 0 ? "Accolade non fermée" : undefined;
+}
+
 export function compilePattern(path: string): readonly Segment[] {
   if (path === "") {
     throw new RouteError(path, "Chemin vide");
@@ -36,12 +53,8 @@ export function compilePattern(path: string): readonly Segment[] {
 
       const match = PARAM.exec(part);
       if (!match) {
-        const opening = part.includes("{");
-        const closing = part.includes("}");
-        throw new RouteError(
-          path,
-          opening !== closing ? "Accolade non fermée" : `Motif invalide « ${part} »`,
-        );
+        const braceError = unpairedBraceMessage(part);
+        throw new RouteError(path, braceError ?? `Motif invalide « ${part} »`);
       }
 
       const closingIndex = part.indexOf("}");
