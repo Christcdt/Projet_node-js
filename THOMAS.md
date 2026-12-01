@@ -1,5 +1,16 @@
 # Thomas
 
+## Travail réalisé le 29 novembre 2026 — 2.1
+
+Sur la branche `2.1/registre-route-et-groupes`, j'ai implémenté le registre statique de routes et les groupes imbriqués :
+
+- J'ai ajouté `packages/framework/src/routing/route.ts` : `Route.get/post/put/patch/delete/head/options` enregistrent des brouillons et renvoient un builder chaînable avec `.name()` ; `Route.clear()` vide les brouillons et la pile de groupes ; `Route.freeze()` construit la table définitive (`routes`, arbre de résolution, index `byName`) et détecte les noms dupliqués avec une `RouteError` citant les deux routes.
+- `Route.group({ prefix, as, middleware }, declare)` empile les options, exécute le callback et dépile dans un `finally`, de sorte qu'un groupe en échec ne fuit pas son préfixe.
+- À la construction, les préfixes, middlewares et préfixes de nom se concatènent dans l'ordre de la pile (groupe externe → interne → route), et les barres obliques doubles ou finales sont normalisées.
+- La table figée alimente directement l'arbre de résolution de 1.9 : `resolve(table.tree, ...)` retrouve les routes construites, avec leurs paramètres.
+
+Les tests couvrent la déclaration fluide, le vidage du registre, trois niveaux de groupes imbriqués (chemin, ordre des middlewares vérifié via `compose`, nom final), les doublons de nom à `freeze()`, les routes anonymes et la normalisation des chemins. `npm run typecheck` et `npm test` passent avec une couverture à 100 %.
+
 ## Travail réalisé le 23 novembre 2026 — 1.5
 
 Sur la branche `1.5/compilation-des-motifs`, j’ai implémenté la compilation des motifs de routes :
@@ -37,6 +48,22 @@ Sur la branche `1.2/contrat-context-controller-httpresponse`, j’ai défini le 
 - J’ai complété la configuration TypeScript stricte pour typer `Buffer` et `Readable`, et contrôler les propriétés optionnelles ainsi que les accès par index.
 
 Le typecheck passe avec `npm run typecheck`. La commande `npm test` est encore factice ; la suite de tests sera ajoutée dans un ticket ultérieur.
+
+```bash
+npm ci
+npm run typecheck
+npm test # commande actuellement factice, à remplacer par le ticket Vitest prévu dans le planning
+```
+
+## Travail réalisé le 23 novembre 2026 — 1.9
+
+Sur la branche `1.9/arbre-de-resolution-404-405`, j’ai construit l’arbre de résolution des routes avec les réponses 404 et 405 :
+
+- J’ai ajouté `packages/framework/src/routing/tree.ts` : `RouteDefinition` associe une méthode, un chemin et un handler générique ; `createRouteTree()` et `insertRoute()` construisent un arbre par segment, avec les routes statiques dans une `Map` et les paramètres ainsi que la fin de chemin séparés. Les doublons de méthode sur un même chemin et les paramètres incompatibles lèvent une `RouteError`.
+- J’ai ajouté `packages/framework/src/routing/resolve.ts` : les littéraux sont essayés avant les paramètres, puis la fin de chemin ; les paramètres sont décodés après découpage, donc `%2F` reste dans un seul segment ; un encodage invalide retourne `bad-request`, destiné à devenir une réponse 400 ; le résultat est une union `found`, `method-not-allowed`, `not-found` ou `bad-request` ; `HEAD` retombe sur la route `GET` et `Allow` inclut `HEAD` lorsque `GET` est disponible.
+- J’ai exporté les types et fonctions publiques depuis `packages/framework/src/index.ts`.
+
+Le typecheck passe avec `npm run typecheck`. J’ai aussi vérifié le comportement avec `npx tsx` : priorité statique, paramètres décodés, fin de chemin, 404, 405 avec `Allow`, `HEAD`, encodage invalide et doublon de route. Les tests Vitest seront ajoutés quand l’infrastructure `SET-03` sera disponible.
 
 ```bash
 npm ci
