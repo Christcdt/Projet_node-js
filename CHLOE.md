@@ -28,3 +28,16 @@ Vitest trouve les fichiers `*.test.ts` dans `packages/framework/test/`. Il charg
 - `setup.test.ts` vérifie que ces outils fonctionnent. Il ne teste pas l’application dans `apps/api/`.
 
 Le typecheck passe et les tests passent avec l’ordre aléatoire activé. La couverture reste à 100 % sur zéro élément tant que le point d’entrée du framework ne contient pas de code exécutable.
+
+À cette date, le typecheck passait. Le framework ne contenait encore qu’un point d’entrée, et l’API n’avait pas encore de code TypeScript.
+
+## Travail réalisé le 29 novembre 2026
+
+J’ai ajouté la composition des middlewares HTTP :
+
+- J’ai créé `packages/framework/src/middleware/compose.ts` avec les types `ContextPatch`, `Next` et `Middleware`, puis `compose()` pour exécuter les middlewares en chaîne autour du contrôleur.
+- Chaque appel à `next()` continue avec le contexte courant ou avec une copie enrichie par `body`, `user` et `files`. Un second appel à `next()` pour le même niveau rejette la promesse avec une erreur.
+- J’ai exporté `compose` et ses types depuis le point d’entrée du framework.
+- J’ai ajouté `packages/framework/test/middleware/compose.test.ts` : les tests vérifient l’ordre avant/après, la transmission du contexte sans mutation et l’erreur en cas de double appel à `next()`.
+- J’ai complété `packages/framework/test/validation/validation.test.ts` pour couvrir les validateurs déjà présents : sans ces cas, `npm test` échouait sur le seuil de couverture globale à 100 %.
+- `npm test` passe avec 28 tests et 100 % de couverture ; `npm run typecheck` passe également.
