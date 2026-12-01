@@ -1,9 +1,9 @@
 import { beforeEach, expect, test } from "vitest";
-import { Route } from "../src/routing/route.ts";
-import { buildUrl } from "../src/routing/url.ts";
-import { resolve } from "../src/routing/resolve.ts";
-import { json } from "../src/http/responses.ts";
-import type { Controller } from "../src/http/types.ts";
+import { Route } from "../../src/routing/route.ts";
+import { buildUrl } from "../../src/routing/url.ts";
+import { resolve } from "../../src/routing/resolve.ts";
+import { json } from "../../src/http/responses.ts";
+import type { Controller } from "../../src/http/types.ts";
 
 const controller: Controller = () => json({});
 
@@ -51,6 +51,20 @@ test("the innermost version wins: route, then group, then default", () => {
   expect(table.byName.get("b")?.path).toBe("/v4/b");
   expect(table.byName.get("c")?.path).toBe("/v2/c");
   expect(table.byName.get("d")?.path).toBe("/v1/d");
+});
+
+test("a group can disable versioning for its routes", () => {
+  Route.group({ version: false }, () => {
+    Route.get("/health", controller).name("health");
+  });
+
+  const table = Route.freeze({ defaultVersion: 2 });
+  expect(table.byName.get("health")).toMatchObject({
+    path: "/health",
+    version: false,
+  });
+  expect(buildUrl(table, "health")).toBe("/health");
+  expect(resolve(table.tree, "GET", "/health").kind).toBe("found");
 });
 
 test("changing defaultVersion in config moves unversioned routes", () => {

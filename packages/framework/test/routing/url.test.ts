@@ -1,10 +1,10 @@
 import { beforeEach, expect, test } from "vitest";
-import { Route } from "../src/routing/route.ts";
-import { buildUrl } from "../src/routing/url.ts";
-import { resolve } from "../src/routing/resolve.ts";
-import { RouteError } from "../src/routing/pattern.ts";
-import { json } from "../src/http/responses.ts";
-import type { Controller } from "../src/http/types.ts";
+import { Route } from "../../src/routing/route.ts";
+import { buildUrl } from "../../src/routing/url.ts";
+import { resolve } from "../../src/routing/resolve.ts";
+import { RouteError } from "../../src/routing/pattern.ts";
+import { json } from "../../src/http/responses.ts";
+import type { Controller } from "../../src/http/types.ts";
 
 const controller: Controller = () => json({});
 

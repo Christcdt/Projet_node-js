@@ -14,7 +14,7 @@ export type GroupOptions = Readonly<{
   prefix?: string;
   as?: string;
   middleware?: readonly Middleware[];
-  version?: number;
+  version?: number | false;
 }>;
 
 export type BuiltRoute = Readonly<{
