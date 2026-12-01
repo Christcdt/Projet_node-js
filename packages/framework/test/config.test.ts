@@ -68,6 +68,7 @@ describe("validateConfig : erreurs", () => {
     ["port non numérique", { server: { port: "abc" } }, "server.port : doit être un entier"],
     ["port trop petit", { server: { port: "0" } }, "server.port : au moins 1"],
     ["port trop grand", { server: { port: "65536" } }, "server.port : au plus 65535"],
+    ["host de mauvais type", { server: { ...ok.server, host: 12 } }, "server.host : doit être une chaîne"],
     ["coût bcrypt trop bas", { auth: { ...ok.auth, bcryptCost: "3" } }, "auth.bcryptCost : au moins 4"],
     ["coût bcrypt trop haut", { auth: { ...ok.auth, bcryptCost: "16" } }, "auth.bcryptCost : au plus 15"],
     ["durée du jeton trop courte", { auth: { ...ok.auth, tokenTtlSeconds: "59" } }, "auth.tokenTtlSeconds : au moins 60"],
@@ -84,6 +85,7 @@ describe("validateConfig : erreurs", () => {
     ["env inconnu", { env: "staging" }, "env : doit être development, production ou test"],
     ["env absent", { env: undefined }, "env : requis"],
     ["en-têtes absents", { securityHeaders: undefined }, "securityHeaders : doit être un objet"],
+    ["valeur d'en-tête de mauvais type", { securityHeaders: { "X-Frame-Options": 12 } }, "securityHeaders.X-Frame-Options : doit être une chaîne"],
     ["en-tête vide", { securityHeaders: { "X-Frame-Options": "" } }, "securityHeaders.X-Frame-Options : requis"],
   ];
 

@@ -1,8 +1,6 @@
 import { createServer, type ServerResponse } from "node:http";
 import { json, type HttpResponse } from "@carnet/framework";
-
-const host = process.env.HOST ?? "0.0.0.0";
-const port = Number(process.env.PORT ?? 3000);
+import config from "./config.ts";
 
 const send = (response: ServerResponse, result: HttpResponse): void => {
   const headers: Record<string, string> = { ...result.headers };
@@ -33,6 +31,6 @@ const server = createServer((request, response) => {
   send(response, json({ error: "Not found" }, 404));
 });
 
-server.listen(port, host, () => {
-  console.log(`Carnet API listening on http://${host}:${port}`);
+server.listen(config.server.port, config.server.host, () => {
+  console.log(`Carnet API listening on http://${config.server.host}:${config.server.port}`);
 });
