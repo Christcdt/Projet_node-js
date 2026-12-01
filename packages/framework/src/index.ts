@@ -28,13 +28,6 @@ export type {
   RouteOptions,
   RouteTable,
 } from "./routing/route.ts";
-export { Route } from "./routing/route.ts";
-export type {
-  BuiltRoute,
-  GroupOptions,
-  RouteOptions,
-  RouteTable,
-} from "./routing/route.ts";
 export type { FrameworkConfig } from "./config/types.ts";
 export { ConfigError, defineConfig, validateConfig } from "./config/validate.ts";
 export type { ErrorDetail } from "./http/errors.ts";
