@@ -32,16 +32,14 @@ describe("QB-01 : Connexion", () => {
   test("connect() encapsule l'erreur du pilote (instance Error)", async () => {
     mockQuery.mockRejectedValueOnce(new Error("Connection refused"));
     const db = postgres();
-    
     await expect(db.connect("postgres://localhost:5432/test")).rejects.toThrowError(
       new QueryError("Impossible de se connecter à la base de données : Connection refused")
     );
   });
 
   test("connect() encapsule l'erreur du pilote (non-Error)", async () => {
-    mockQuery.mockRejectedValueOnce("Just a string error");
+    mockQuery.mockRejectedValueOnce("Just a string error"); // Couvre la branche non-Error
     const db = postgres();
-    
     await expect(db.connect("postgres://localhost:5432/test")).rejects.toThrowError(
       new QueryError("Impossible de se connecter à la base de données : Erreur inconnue")
     );
@@ -55,11 +53,9 @@ describe("QB-01 : Connexion", () => {
   test("executor() exécute une requête avec succès", async () => {
     const db = postgres();
     await db.connect("postgres://localhost:5432/test"); 
-    
     mockQuery.mockResolvedValueOnce({ rows: [{ id: 1 }] }); 
     const ex = db.executor();
     const res = await ex.query("SELECT * FROM users", [1]);
-    
     expect(res.rows).toEqual([{ id: 1 }]);
     expect(mockQuery).toHaveBeenCalledWith("SELECT * FROM users", [1]);
   });
@@ -67,23 +63,18 @@ describe("QB-01 : Connexion", () => {
   test("executor() encapsule les erreurs SQL (instance Error)", async () => {
     const db = postgres();
     await db.connect("postgres://localhost:5432/test");
-    
     mockQuery.mockRejectedValueOnce(new Error("Syntax error"));
     const ex = db.executor();
-    
     await expect(ex.query("BAD SQL", [])).rejects.toThrowError(
       new QueryError("Erreur d'exécution SQL : Syntax error")
     );
   });
 
-  // ✅ AJOUT : couvre la branche où l'erreur SQL n'est pas une instance d'Error
   test("executor() encapsule les erreurs SQL (non-Error)", async () => {
     const db = postgres();
     await db.connect("postgres://localhost:5432/test");
-    
-    mockQuery.mockRejectedValueOnce(42);
+    mockQuery.mockRejectedValueOnce(42); // Couvre la branche non-Error
     const ex = db.executor();
-    
     await expect(ex.query("BAD SQL", [])).rejects.toThrowError(
       new QueryError("Erreur d'exécution SQL : Erreur inconnue")
     );
@@ -98,7 +89,7 @@ describe("QB-01 : Connexion", () => {
 
   test("close() ne plante pas si le pool est déjà fermé", async () => {
     const db = postgres();
-    await expect(db.close()).resolves.toBeUndefined();
+    await expect(db.close()).resolves.toBeUndefined(); // Couvre la branche pool undefined
     expect(mockEnd).not.toHaveBeenCalled();
   });
 });

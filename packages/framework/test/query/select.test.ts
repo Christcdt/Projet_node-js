@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
-import * as queryIndex from "../../src/query/index.js";
-import { table, QueryError } from "../../src/query/table.js";
+import * as queryIndex from "../../src/query/index.js"; // Force l'exécution de index.ts
+import { table } from "../../src/query/table.js";
 import { select } from "../../src/query/select.js";
 import type { Executor } from "../../src/query/connection.js";
 
@@ -25,6 +25,14 @@ describe("QB-02 : SELECT Builder", () => {
       `SELECT "id", "title" FROM "journeys" WHERE "journeys"."visibility" = $1 ORDER BY "journeys"."created_at" DESC LIMIT $2 OFFSET $3`
     );
     expect(values).toEqual(["public", 20, 40]);
+  });
+
+  // ✅ AJOUT : couvre les arguments par défaut (dir = "asc")
+  test("génère un SQL avec tri ascendant par défaut", () => {
+    const { text } = select(journeys, ["id"])
+      .orderBy("created_at")
+      .toSQL();
+    expect(text).toContain(`ORDER BY "journeys"."created_at" ASC`);
   });
 
   test("neutralise l'injection SQL via les paramètres", () => {
