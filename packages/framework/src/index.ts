@@ -45,3 +45,6 @@ export { createHandler, createKernel } from "./kernel/kernel.ts";
 export { nodeServer } from "./kernel/node-adapter.ts";
 export { errors } from "./middleware/errors.ts";
 export { writeResponse } from "./kernel/node-adapter.ts";
+
+export { ValidationError } from "./validation/errors.ts";
+export * as v from "./validation/index.ts";

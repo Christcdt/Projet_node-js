@@ -32,9 +32,9 @@ describe("schema", () => {
     }
     expect(thrown).toBeInstanceOf(HttpError);
     expect(thrown).toMatchObject({
-      status: 400,
-      code: "VALIDATION_ERROR",
-      message: "Validation failed",
+      status: 422,
+      code: "VALIDATION_FAILED",
+      message: "Données invalides",
       details: [{ path: "name", code: "type", message: "doit être une chaîne" }],
     });
   });

@@ -9,7 +9,7 @@ test("schema preserves paths and exposes throwing and non-throwing parsing", () 
   expect(value.parse("ok")).toBe("ok");
   expect(value.safeParse("ok")).toEqual({ ok: true, value: "ok" });
   expect(value.run(0, "profile.name")).toEqual({ ok: false, issues: [{ path: "profile.name", code: "type", message: "string required" }] });
-  expect(() => value.parse(0)).toThrow("Validation failed");
+  expect(() => value.parse(0)).toThrow("Données invalides");
 });
 
 test("string validates type, boundaries and patterns", () => {

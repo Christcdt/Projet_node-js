@@ -50,11 +50,11 @@ describe("errors", () => {
 
     const response = await handler(fakeContext());
 
-    expect(response.status).toBe(400);
+    expect(response.status).toBe(422);
     expect(responseData(response)).toEqual({
       error: {
-        code: "VALIDATION_ERROR",
-        message: "Validation failed",
+        code: "VALIDATION_FAILED",
+        message: "Données invalides",
         details: [{ path: "name", code: "type", message: "doit être une chaîne" }],
       },
     });
