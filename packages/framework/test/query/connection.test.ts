@@ -29,19 +29,36 @@ describe("QB-01 : Connexion", () => {
     expect(mockQuery).toHaveBeenCalledWith("SELECT 1");
   });
 
-  test("connect() encapsule l'erreur du pilote (instance Error)", async () => {
-    mockQuery.mockRejectedValueOnce(new Error("Connection refused"));
+  test("connect() ferme le pool précédent avant une reconnexion", async () => {
     const db = postgres();
-    await expect(db.connect("postgres://localhost:5432/test")).rejects.toThrowError(
-      new QueryError("Impossible de se connecter à la base de données : Connection refused")
-    );
+    await db.connect("postgres://localhost:5432/test");
+    await db.connect("postgres://localhost:5432/test");
+
+    expect(mockEnd).toHaveBeenCalledOnce();
+    expect(mockQuery).toHaveBeenCalledTimes(2);
+    await db.close();
+  });
+
+  test("connect() encapsule l'erreur du pilote (instance Error)", async () => {
+    const driverError = new Error('Connection refused: relation "private_users"');
+    mockQuery.mockRejectedValueOnce(driverError);
+    const db = postgres();
+    const error = await db.connect("postgres://localhost:5432/test").catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(QueryError);
+    expect(error).toMatchObject({
+      message: "Impossible de se connecter à la base de données",
+      cause: driverError,
+    });
+    expect((error as Error).message).not.toContain("private_users");
+    expect(mockEnd).toHaveBeenCalledOnce();
   });
 
   test("connect() encapsule l'erreur du pilote (non-Error)", async () => {
     mockQuery.mockRejectedValueOnce("Just a string error"); // Couvre la branche non-Error
     const db = postgres();
     await expect(db.connect("postgres://localhost:5432/test")).rejects.toThrowError(
-      new QueryError("Impossible de se connecter à la base de données : Erreur inconnue")
+      new QueryError("Impossible de se connecter à la base de données")
     );
   });
 
@@ -66,7 +83,7 @@ describe("QB-01 : Connexion", () => {
     mockQuery.mockRejectedValueOnce(new Error("Syntax error"));
     const ex = db.executor();
     await expect(ex.query("BAD SQL", [])).rejects.toThrowError(
-      new QueryError("Erreur d'exécution SQL : Syntax error")
+      new QueryError("Erreur d'exécution SQL")
     );
   });
 
@@ -76,7 +93,7 @@ describe("QB-01 : Connexion", () => {
     mockQuery.mockRejectedValueOnce(42); // Couvre la branche non-Error
     const ex = db.executor();
     await expect(ex.query("BAD SQL", [])).rejects.toThrowError(
-      new QueryError("Erreur d'exécution SQL : Erreur inconnue")
+      new QueryError("Erreur d'exécution SQL")
     );
   });
 
@@ -85,6 +102,40 @@ describe("QB-01 : Connexion", () => {
     await db.connect("postgres://localhost:5432/test");
     await db.close();
     expect(mockEnd).toHaveBeenCalled();
+  });
+
+  test("close() masque les erreurs du pilote", async () => {
+    const driverError = new Error('shutdown failed: relation "private_users"');
+    const db = postgres();
+    await db.connect("postgres://localhost:5432/test");
+    mockEnd.mockRejectedValueOnce(driverError);
+
+    const error = await db.close().catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(QueryError);
+    expect(error).toMatchObject({
+      message: "Impossible de fermer la connexion à la base de données",
+      cause: driverError,
+    });
+    expect((error as Error).message).not.toContain("private_users");
+  });
+
+  test("close() ne vide pas un pool reconnecté pendant la fermeture", async () => {
+    const db = postgres();
+    await db.connect("postgres://localhost:5432/test");
+
+    let finishClose!: () => void;
+    mockEnd
+      .mockImplementationOnce(() => new Promise<void>((resolve) => { finishClose = resolve; }))
+      .mockImplementationOnce(() => Promise.resolve());
+
+    const closing = db.close();
+    await db.connect("postgres://localhost:5432/test");
+    finishClose();
+    await closing;
+
+    await db.close();
+    expect(mockEnd).toHaveBeenCalledTimes(3);
   });
 
   test("close() ne plante pas si le pool est déjà fermé", async () => {

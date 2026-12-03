@@ -1,6 +1,6 @@
 export class QueryError extends Error {
-  constructor(message: string) {
-    super(message);
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
     this.name = "QueryError";
   }
 }
@@ -14,7 +14,11 @@ export function table<Name extends string, Cols extends readonly string[]>(
   name: Name,
   columns: Cols
 ): TableDef<Name, Cols> {
-  return Object.freeze({ name, columns });
+  return Object.freeze({ name, columns: Object.freeze([...columns]) as unknown as Cols });
+}
+
+export function quoteIdentifier(identifier: string): string {
+  return `"${identifier.replaceAll('"', '""')}"`;
 }
 
 export function qualify<Name extends string, Cols extends readonly string[]>(
@@ -24,7 +28,7 @@ export function qualify<Name extends string, Cols extends readonly string[]>(
   if (!t.columns.includes(column)) {
     throw new QueryError(`Colonne inconnue « ${column} » sur ${t.name}`);
   }
-  return `"${t.name}"."${column}"`;
+  return `${quoteIdentifier(t.name)}.${quoteIdentifier(column)}`;
 }
 
 // Liste fermée des opérateurs autorisés

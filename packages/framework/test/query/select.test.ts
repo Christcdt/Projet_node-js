@@ -56,6 +56,27 @@ describe("QB-02 : SELECT Builder", () => {
     expect(() => select(journeys, ["id"]).orderBy("title; DROP" as never)).toThrowError(/Colonne inconnue/);
   });
 
+  test("rejette une direction de tri invalide au runtime", () => {
+    expect(() => select(journeys, ["id"]).orderBy("title", "desc; DROP TABLE users" as never))
+      .toThrowError(/Direction de tri non autorisée/);
+  });
+
+  test("les opérations retournent des builders immuables", () => {
+    const base = select(journeys, ["id"]);
+    const filtered = base.where("visibility", "=", "public");
+    const paged = filtered.limit(10);
+
+    expect(base.toSQL()).toEqual({ text: `SELECT "id" FROM "journeys"`, values: [] });
+    expect(filtered.toSQL()).toEqual({
+      text: `SELECT "id" FROM "journeys" WHERE "journeys"."visibility" = $1`,
+      values: ["public"],
+    });
+    expect(paged.toSQL()).toEqual({
+      text: `SELECT "id" FROM "journeys" WHERE "journeys"."visibility" = $1 LIMIT $2`,
+      values: ["public", 10],
+    });
+  });
+
   test("rejette un opérateur non autorisé", () => {
     expect(() => select(journeys, ["id"]).where("id", "DROP" as never, 1)).toThrowError(/Opérateur non autorisé/);
   });
@@ -97,7 +118,7 @@ describe("QB-02 : SELECT Builder", () => {
 });
 
 describe("QB-01 : Executor factice", () => {
-  test("le builder s'intègre avec un faux exécuteur", async () => {
+  test("le builder exécute la requête via un faux exécuteur injecté", async () => {
     const calls: { text: string; values: readonly unknown[] }[] = [];
     const fakeExecutor: Executor = {
       async query(text, values) {
@@ -106,11 +127,12 @@ describe("QB-01 : Executor factice", () => {
       }
     };
 
-    const { text, values } = select(journeys, ["id"]).where("id", "=", 1).toSQL();
-    await fakeExecutor.query(text, values);
+    await select(journeys, ["id"])
+      .where("id", "=", 1)
+      .execute(fakeExecutor);
 
     expect(calls).toHaveLength(1);
-    expect(calls[0]?.text).toContain("SELECT");
+    expect(calls[0]?.text).toBe(`SELECT "id" FROM "journeys" WHERE "journeys"."id" = $1`);
     expect(calls[0]?.values).toEqual([1]);
   });
 });

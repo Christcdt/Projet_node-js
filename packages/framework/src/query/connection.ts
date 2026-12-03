@@ -1,24 +1,40 @@
-import pg from "pg";
+import type pg from "pg";
 import { QueryError } from "./table.js";
-
-const { Pool } = pg;
 
 export type Executor = Readonly<{
   query(text: string, values: readonly unknown[]): Promise<{ rows: unknown[] }>;
 }>;
+
+const endPool = async (pool: pg.Pool): Promise<void> => {
+  try {
+    await pool.end();
+  } catch (error) {
+    throw new QueryError("Impossible de fermer la connexion à la base de données", { cause: error });
+  }
+};
 
 export function postgres() {
   let pool: pg.Pool | undefined;
 
   return {
     async connect(url: string): Promise<void> {
+      const previousPool = pool;
+      pool = undefined;
+      if (previousPool) await endPool(previousPool);
+      const { default: pgModule } = await import("pg");
+      const { Pool } = pgModule;
       pool = new Pool({ connectionString: url, max: 10 });
+      const currentPool = pool;
       try {
-        await pool.query("SELECT 1");
+        await currentPool.query("SELECT 1");
       } catch (error) {
-        // Erreur du pilote jamais renvoyée telle quelle au client
-        const message = error instanceof Error ? error.message : "Erreur inconnue";
-        throw new QueryError(`Impossible de se connecter à la base de données : ${message}`);
+        pool = undefined;
+        try {
+          await currentPool.end();
+        } catch {
+          // La cause originale est conservée pour les logs, sans détail pilote côté client.
+        }
+        throw new QueryError("Impossible de se connecter à la base de données", { cause: error });
       }
     },
     
@@ -30,17 +46,17 @@ export function postgres() {
           try {
             return await p.query(text, [...values]);
           } catch (error) {
-            // On relance avec une erreur interne pour le middleware d'erreur
-            const message = error instanceof Error ? error.message : "Erreur inconnue";
-            throw new QueryError(`Erreur d'exécution SQL : ${message}`);
+            throw new QueryError("Erreur d'exécution SQL", { cause: error });
           }
         },
       };
     },
     
     async close(): Promise<void> {
-      await pool?.end();
-      pool = undefined;
+      const currentPool = pool;
+      if (!currentPool) return;
+      await endPool(currentPool);
+      if (pool === currentPool) pool = undefined;
     },
   };
 }
