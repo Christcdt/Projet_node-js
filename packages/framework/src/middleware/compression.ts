@@ -111,7 +111,9 @@ export const compression = (minBytes = 1024): Middleware => async (ctx, next) =>
 
   const headers = addVary(response.headers);
   const encoding = negotiate(requestHeader(ctx, "accept-encoding"));
-  const raw = asBuffer(response.body.serializer.serialize(response.body.data));
+  const serialized = response.body.serializer.serialize(response.body.data);
+  if (serialized === undefined) return { ...response, headers };
+  const raw = asBuffer(serialized);
   if (encoding === undefined || raw.length < minBytes) {
     return { ...response, headers };
   }

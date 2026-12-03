@@ -90,6 +90,28 @@ describe("compression middleware", () => {
     expect(response.body.kind).toBe("data");
   });
 
+  it("leaves JSON undefined for the adapter to turn into a 204", async () => {
+    const response = await runCompression(
+      {
+        status: 200,
+        headers: {},
+        body: {
+          kind: "data",
+          data: undefined,
+          serializer: {
+            contentType: "application/json; charset=utf-8",
+            serialize: (data) => JSON.stringify(data),
+          },
+        },
+      },
+      context({ "accept-encoding": "gzip" }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.body.kind).toBe("data");
+    expect(response.headers.vary).toBe("Accept-Encoding");
+  });
+
   it("does not duplicate an existing Accept-Encoding Vary value", async () => {
     const response = await runCompression(
       dataResponse("small", { headers: { Vary: "Origin, accept-encoding" } }),
