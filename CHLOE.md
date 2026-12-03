@@ -63,3 +63,14 @@ J’ai ajouté l’écriture des réponses HTTP au kernel et la lecture limitée
 - Les tests couvrent le court-circuit, la réponse finale après `next()`, le rejet asynchrone différé sans `unhandledRejection`, l’erreur de sérialisation, HEAD, les flux, le comptage des octets, l’arrêt à la limite, le JSON invalide, les corps vides et multipart.
 
 `npm test` passe avec 56 tests et 100 % de couverture ; `npm run typecheck` passe également.
+
+## Travail réalisé le 3 décembre 2026
+
+J’ai regroupé les vérifications de l’ordre des middlewares dans `packages/framework/test/middleware/order.test.ts` :
+
+- Un test vérifie l’ordre exact des middlewares globaux enregistrés, des groupes externe puis interne, et de la route.
+- Un test confirme qu’une route sans middleware répond normalement.
+- Un test confirme que les middlewares globaux s’exécutent aussi pour les réponses 404 et 405.
+- Le kernel de cette branche (`packages/framework/src/kernel/kernel.ts`) composait déjà les middlewares globaux avant ceux de la route et les appliquait aux erreurs de résolution. Je n’ai donc pas modifié son comportement.
+
+Je n’ai pas lancé les tests ni le typecheck pour ce changement.
