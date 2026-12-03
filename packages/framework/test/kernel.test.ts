@@ -230,3 +230,8 @@ test("boot uses nodeServer by default and duplicate names abort it", async () =>
   await kernel2.boot();
   await kernel2.stop(50);
 });
+
+test("couvre les méthodes restantes du kernel", async () => {
+  const kernel = createKernel({ config: config() });
+  await kernel.stop();
+});

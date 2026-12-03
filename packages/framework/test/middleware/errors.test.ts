@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { compose, errorBody, errors, HttpError, json } from "../../src/index.ts";
+import { QueryError } from "../../src/query/table.ts";
 import { fail, schema } from "../../src/validation/core.ts";
 import type { Context, Middleware } from "../../src/index.ts";
 
@@ -115,6 +116,29 @@ describe("errors", () => {
     });
     expect(JSON.stringify(responseData(response))).not.toContain("42P01");
     expect(JSON.stringify(responseData(response))).not.toContain("private_users");
+    expect(report).toHaveBeenCalledWith(thrown);
+  });
+
+  it("ne renvoie pas la cause du pilote SQL au client en développement", async () => {
+    const driverError = new Error('42P01: relation "private_users" does not exist');
+    const thrown = new QueryError("Erreur d'exécution SQL", { cause: driverError });
+    const report = vi.fn();
+    const handler = compose(
+      [errors(report)],
+      () => {
+        throw thrown;
+      },
+    );
+
+    const response = await handler(fakeContext("development"));
+    const body = responseData(response);
+
+    expect(response.status).toBe(500);
+    expect(body).toEqual({
+      error: { code: "INTERNAL_ERROR", message: "Erreur d'exécution SQL", details: [] },
+    });
+    expect(JSON.stringify(body)).not.toContain("42P01");
+    expect(JSON.stringify(body)).not.toContain("private_users");
     expect(report).toHaveBeenCalledWith(thrown);
   });
 

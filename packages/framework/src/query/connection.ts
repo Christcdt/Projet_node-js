@@ -1,0 +1,62 @@
+import type pg from "pg";
+import { QueryError } from "./table.js";
+
+export type Executor = Readonly<{
+  query(text: string, values: readonly unknown[]): Promise<{ rows: unknown[] }>;
+}>;
+
+const endPool = async (pool: pg.Pool): Promise<void> => {
+  try {
+    await pool.end();
+  } catch (error) {
+    throw new QueryError("Impossible de fermer la connexion à la base de données", { cause: error });
+  }
+};
+
+export function postgres() {
+  let pool: pg.Pool | undefined;
+
+  return {
+    async connect(url: string): Promise<void> {
+      const previousPool = pool;
+      pool = undefined;
+      if (previousPool) await endPool(previousPool);
+      const { default: pgModule } = await import("pg");
+      const { Pool } = pgModule;
+      pool = new Pool({ connectionString: url, max: 10 });
+      const currentPool = pool;
+      try {
+        await currentPool.query("SELECT 1");
+      } catch (error) {
+        pool = undefined;
+        try {
+          await currentPool.end();
+        } catch {
+          // La cause originale est conservée pour les logs, sans détail pilote côté client.
+        }
+        throw new QueryError("Impossible de se connecter à la base de données", { cause: error });
+      }
+    },
+    
+    executor(): Executor {
+      if (!pool) throw new QueryError("Base non connectée : appeler kernel.boot()");
+      const p = pool;
+      return {
+        async query(text: string, values: readonly unknown[]) {
+          try {
+            return await p.query(text, [...values]);
+          } catch (error) {
+            throw new QueryError("Erreur d'exécution SQL", { cause: error });
+          }
+        },
+      };
+    },
+    
+    async close(): Promise<void> {
+      const currentPool = pool;
+      if (!currentPool) return;
+      await endPool(currentPool);
+      if (pool === currentPool) pool = undefined;
+    },
+  };
+}

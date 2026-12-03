@@ -34,6 +34,12 @@ export { buildUrl } from "./routing/url.ts";
 export type { FrameworkConfig } from "./config/types.ts";
 export { ConfigError, defineConfig, validateConfig } from "./config/validate.ts";
 export { queryParams } from "./http/query.ts";
+export { postgres } from "./query/connection.ts";
+export type { Executor } from "./query/connection.ts";
+export { QueryError, table } from "./query/table.ts";
+export type { Operator, TableDef } from "./query/table.ts";
+export { select } from "./query/select.ts";
+export type { SelectBuilder } from "./query/select.ts";
 export type {
   Dispatch,
   Kernel,
