@@ -1,8 +1,10 @@
 import type { Buffer } from "node:buffer";
 import type { Readable } from "node:stream";
 import type { FrameworkConfig } from "../config/types.ts";
+import type { Serializer } from "./serializers.ts";
 
 export type { FrameworkConfig } from "../config/types.ts";
+export type { Serializer } from "./serializers.ts";
 
 export type HttpMethod =
   | "GET"
@@ -41,11 +43,6 @@ export type RouteInfo = Readonly<{
 export type Metrics = Readonly<{
   request?: (durationMs: number, status: number) => void;
   compressed?: (originalBytes: number, compressedBytes: number) => void;
-}>;
-
-export type Serializer = Readonly<{
-  contentType: string;
-  serialize(data: unknown): string | Buffer;
 }>;
 
 export type ResponseBody =

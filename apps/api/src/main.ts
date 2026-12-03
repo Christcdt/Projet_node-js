@@ -1,36 +1,26 @@
-import { createServer, type ServerResponse } from "node:http";
-import { json, type HttpResponse } from "@carnet/framework";
-import config from "./config.ts";
+import { kernel } from "./kernel.ts";
+import "./routes/system.ts";
 
-const send = (response: ServerResponse, result: HttpResponse): void => {
-  const headers: Record<string, string> = { ...result.headers };
+try {
+  await kernel.boot();
+} catch (error: unknown) {
+  const message = error instanceof Error ? error.message : String(error);
+  console.error(`Échec du démarrage de l’API : ${message}`);
+  process.exit(1);
+}
 
-  if (result.body.kind === "data") {
-    headers["content-type"] = result.body.serializer.contentType;
-  } else if (result.body.kind === "stream") {
-    headers["content-type"] = result.body.contentType;
-  }
-
-  response.writeHead(result.status, headers);
-
-  if (result.body.kind === "data") {
-    response.end(result.body.serializer.serialize(result.body.data));
-  } else if (result.body.kind === "stream") {
-    result.body.stream.pipe(response);
-  } else {
-    response.end();
-  }
-};
-
-const server = createServer((request, response) => {
-  if (request.method === "GET" && request.url === "/health") {
-    send(response, json({ status: "ok" }));
-    return;
-  }
-
-  send(response, json({ error: "Not found" }, 404));
-});
-
-server.listen(config.server.port, config.server.host, () => {
-  console.log(`Carnet API listening on http://${config.server.host}:${config.server.port}`);
-});
+for (const signal of ["SIGTERM", "SIGINT"] as const) {
+  process.once(signal, () => {
+    void kernel.stop().then(
+      () => {
+        console.log("Arrêt propre de l’API.");
+        process.exit(0);
+      },
+      (error: unknown) => {
+        const message = error instanceof Error ? error.message : String(error);
+        console.error(`Échec de l’arrêt de l’API : ${message}`);
+        process.exit(1);
+      },
+    );
+  });
+}

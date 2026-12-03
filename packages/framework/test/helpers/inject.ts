@@ -34,9 +34,11 @@ export async function inject(
   let bytes: Buffer;
   if (res.body.kind === "data") {
     const serialized = res.body.serializer.serialize(res.body.data);
-    bytes = Buffer.isBuffer(serialized)
-      ? serialized
-      : Buffer.from(serialized, "utf8");
+    bytes = serialized === undefined
+      ? Buffer.alloc(0)
+      : Buffer.isBuffer(serialized)
+        ? serialized
+        : Buffer.from(serialized, "utf8");
   } else if (res.body.kind === "stream") {
     const chunks: Buffer[] = [];
     for await (const chunk of res.body.stream) {

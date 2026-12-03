@@ -188,6 +188,19 @@ describe("writeResponse", () => {
     expect(res.end).toHaveBeenCalledWith(undefined);
   });
 
+  it("convertit JSON.stringify(undefined) en réponse 204 sans corps", async () => {
+    const res = new FakeServerResponse();
+
+    await writeResponse(
+      res as unknown as ServerResponse,
+      Promise.resolve(json(undefined)),
+    );
+
+    expect(res.writeHead).toHaveBeenCalledWith(204, {});
+    expect(res.end).toHaveBeenCalledWith(undefined);
+    expect(res.chunks).toEqual([]);
+  });
+
   it("respecte le garde si les en-têtes sont déjà envoyés", async () => {
     const res = new FakeServerResponse();
     res.headersSent = true;

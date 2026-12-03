@@ -28,6 +28,10 @@ export async function writeResponse(
     payload = JSON.stringify(body);
   }
 
+  if (out.body.kind === "data" && payload === undefined) {
+    out = { status: 204, headers: out.headers, body: { kind: "empty" } };
+  }
+
   if (res.headersSent || res.writableEnded) {
     if (out.body.kind === "stream") out.body.stream.destroy();
     return;
