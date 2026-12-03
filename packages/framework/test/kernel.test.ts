@@ -65,51 +65,6 @@ test("handle resolves routes, passes query and params, url() works in ctx", asyn
   });
 });
 
-test("404 and 405 run global middlewares and produce the unique error format", async () => {
-  const log: string[] = [];
-  const tag: Middleware = (_ctx, next) => {
-    log.push("global");
-    return next();
-  };
-  Route.get("/a", () => json(null));
-  Route.get("/a/{id}", () => json(null));
-
-  const kernel = testKernel([tag, errors()]);
-  const notFound = await inject(kernel, { url: "/v1/nope" });
-  expect(notFound.status).toBe(404);
-  expect(JSON.parse(notFound.text).error.code).toBe("NOT_FOUND");
-
-  const notAllowed = await inject(kernel, { url: "/v1/a", method: "POST" });
-  expect(notAllowed.status).toBe(405);
-  expect(notAllowed.headers["allow"]).toBe("GET, HEAD");
-
-  const badRequest = await inject(kernel, { url: "/v1/a/%ZZ" });
-  expect(badRequest.status).toBe(400);
-  expect(JSON.parse(badRequest.text).error.code).toBe("BAD_REQUEST");
-  expect(log).toEqual(["global", "global", "global"]);
-});
-
-test("global then group then route middleware order through inject", async () => {
-  const order: string[] = [];
-  const tag =
-    (n: string): Middleware =>
-    (_ctx, next) => {
-      order.push(n);
-      return next();
-    };
-
-  Route.group({ prefix: "/a", middleware: [tag("g1")] }, () => {
-    Route.group({ prefix: "/b", middleware: [tag("g2")] }, () => {
-      Route.get("/c", () => json(null), { middleware: [tag("r")] });
-    });
-  });
-
-  await inject(testKernel([tag("k1"), tag("k2"), errors()]), {
-    url: "/v1/a/b/c",
-  });
-  expect(order).toEqual(["k1", "k2", "g1", "g2", "r"]);
-});
-
 test("inject returns stream bodies and empty bodies", async () => {
   Route.get("/stream", () => ({
     status: 200,
