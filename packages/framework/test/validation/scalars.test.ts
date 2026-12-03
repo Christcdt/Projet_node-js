@@ -20,7 +20,7 @@ describe("core", () => {
 
   it("parse renvoie la valeur ou lève une erreur", () => {
     expect(positif.parse(5)).toBe(5);
-    expect(() => positif.parse(-1)).toThrow("Validation failed");
+    expect(() => positif.parse(-1)).toThrow("Données invalides");
   });
 });
 

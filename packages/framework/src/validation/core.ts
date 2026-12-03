@@ -1,4 +1,4 @@
-import { HttpError } from "../http/errors.ts";
+import { ValidationError } from "./errors.ts";
 
 export type Issue = Readonly<{ path: string; code: string; message: string }>; 
 export type Result<T> = { ok: true; value: T } | { ok: false; issues: readonly Issue[] };
@@ -19,11 +19,9 @@ export function schema<T>(runFn: (input: unknown, path: string) => Result<T>): S
         run: runFn,
         safeParse: (input: unknown) => runFn(input, ""),
         parse: (input: unknown) => {
-        const result = runFn(input, "");
-            if (!result.ok) {
-                throw new HttpError(400, "VALIDATION_ERROR", "Validation failed", result.issues);
+            const result = runFn(input, "");
+            if (!result.ok) throw new ValidationError(result.issues);
+            return result.value;
         }
-      return result.value;
-    }
-  };
+    };
 }
