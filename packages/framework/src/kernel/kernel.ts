@@ -116,6 +116,19 @@ export function createKernel(options: KernelOptions): Kernel {
   let dispatch: Dispatch | undefined;
   let routeTable: RouteTable | undefined;
   const globals = options.middleware ?? [];
+  const disposables = new Set(options.disposables ?? []);
+  for (const middleware of globals) {
+    if (middleware.dispose) {
+      disposables.add(middleware as Middleware & Readonly<{ dispose(): void }>);
+    }
+  }
+  let resourcesDisposed = false;
+
+  const disposeResources = (): void => {
+    if (resourcesDisposed) return;
+    resourcesDisposed = true;
+    disposables.forEach((disposable) => disposable.dispose());
+  };
 
   const table = (): RouteTable => {
     routeTable ??= Route.freeze({
@@ -147,16 +160,25 @@ export function createKernel(options: KernelOptions): Kernel {
 
   async function stop(timeoutMs = 10_000): Promise<void> {
     const s = server;
-    if (!s) return;
+    if (!s) {
+      disposeResources();
+      return;
+    }
     server = undefined;
-    const closed = new Promise<void>((ok) => s.close(() => ok()));
-    s.closeIdleConnections();
-    const timer = setTimeout(() => s.closeAllConnections(), timeoutMs);
-    timer.unref();
-    await closed;
-    clearTimeout(timer);
-    await options.database?.close();
-    options.disposables?.forEach((d) => d.dispose());
+    try {
+      const closed = new Promise<void>((ok) => s.close(() => ok()));
+      s.closeIdleConnections();
+      const timer = setTimeout(() => s.closeAllConnections(), timeoutMs);
+      timer.unref();
+      try {
+        await closed;
+        await options.database?.close();
+      } finally {
+        clearTimeout(timer);
+      }
+    } finally {
+      disposeResources();
+    }
   }
 
   return { boot, stop, handle, table };

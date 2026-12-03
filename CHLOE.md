@@ -74,3 +74,15 @@ J’ai regroupé les vérifications de l’ordre des middlewares dans `packages/
 - Le kernel de cette branche (`packages/framework/src/kernel/kernel.ts`) composait déjà les middlewares globaux avant ceux de la route et les appliquait aux erreurs de résolution. Je n’ai donc pas modifié son comportement.
 
 Je n’ai pas lancé les tests ni le typecheck pour ce changement.
+
+## Travail réalisé le 3 décembre 2026 — PR3.2
+
+J’ai ajouté la limitation de débit en fenêtre glissante :
+
+- `packages/framework/src/middleware/rate-limit.ts` garde les horodatages par IP, renvoie `429` avec `Retry-After` arrondi à la seconde supérieure et ne programme qu’une minuterie par IP. La minuterie suivante est calée sur l’expiration la plus proche et disparaît quand la liste est vide. `dispose()` annule toutes les minuteries.
+- Le middleware `rateLimit({ skip })` utilise les valeurs `rateLimit.max` et `rateLimit.windowMs` de la configuration. `skip(ctx)` permet d’exclure une route telle que `/health`.
+- `packages/framework/src/kernel/kernel.ts` récupère automatiquement les middlewares globaux disposables et les libère dans `stop()`, même si aucun serveur n’a été démarré.
+- L’option `server.trustProxy`, désactivée par défaut, autorise la lecture du premier IP de `X-Forwarded-For` uniquement quand le déploiement déclare le proxy de confiance. Elle est exposée par `TRUST_PROXY` dans `.env.example` et la configuration de l’API.
+- `packages/framework/test/middleware/rate-limit.test.ts` vérifie les réponses 429 et `Retry-After`, la reprise après expiration, l’isolation par IP, `skip`, la confiance proxy, l’annulation des minuteries et l’arrêt du kernel.
+
+`npm run typecheck` passe. `npm test` passe avec 186 tests et 100 % de couverture.

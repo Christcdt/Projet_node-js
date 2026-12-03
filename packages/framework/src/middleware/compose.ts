@@ -4,10 +4,12 @@ export type ContextPatch = Partial<Pick<Context, "body" | "user" | "files">>;
 
 export type Next = (patch?: ContextPatch) => Promise<HttpResponse>;
 
-export type Middleware = (
+export type Middleware = ((
   ctx: Context,
   next: Next,
-) => HttpResponse | Promise<HttpResponse>;
+) => HttpResponse | Promise<HttpResponse>) & Readonly<{
+  dispose?: () => void;
+}>;
 
 export const compose = (
   stack: readonly Middleware[],

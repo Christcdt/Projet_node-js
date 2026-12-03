@@ -5,7 +5,7 @@ const SECRET = "x".repeat(32);
 
 const ok = {
   env: "test",
-  server: { host: "127.0.0.1", port: "3000" },
+  server: { host: "127.0.0.1", port: "3000", trustProxy: "false" },
   database: { url: "postgres://localhost/carnet" },
   auth: { jwtSecret: SECRET, tokenTtlSeconds: "3600", bcryptCost: "12" },
   cors: { enabled: "true", origins: "http://a.test, http://b.test" },
@@ -22,7 +22,7 @@ describe("validateConfig : succès", () => {
   it("convertit les chaînes et renvoie une config complète", () => {
     expect(validateConfig(ok)).toEqual({
       env: "test",
-      server: { host: "127.0.0.1", port: 3000 },
+      server: { host: "127.0.0.1", port: 3000, trustProxy: false },
       database: { url: "postgres://localhost/carnet" },
       auth: { jwtSecret: SECRET, tokenTtlSeconds: 3600, bcryptCost: 12 },
       cors: { enabled: true, origins: ["http://a.test", "http://b.test"] },

@@ -30,6 +30,12 @@ export type {
   RouteTable,
 } from "./routing/route.ts";
 export { body, readBody } from "./middleware/body.ts";
+export { createRateLimiter, rateLimit } from "./middleware/rate-limit.ts";
+export type {
+  RateLimitMiddleware,
+  RateLimitOptions,
+  RateLimiter,
+} from "./middleware/rate-limit.ts";
 export { buildUrl } from "./routing/url.ts";
 export type { FrameworkConfig } from "./config/types.ts";
 export { ConfigError, defineConfig, validateConfig } from "./config/validate.ts";
