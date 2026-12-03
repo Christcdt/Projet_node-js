@@ -66,6 +66,18 @@ J’ai ajouté l’écriture des réponses HTTP au kernel et la lecture limitée
 
 ## Travail réalisé le 3 décembre 2026
 
+J’ai ajouté la journalisation des requêtes et la compression négociée :
+
+- `packages/framework/src/middleware/logger.ts` mesure la durée autour de `next()` et écrit une ligne après son retour, y compris si une erreur remonte. La ligne contient la durée, l’IP, la méthode, le chemin sans query, l’agent utilisateur, le statut HTTP et le nom de route. Le sink est injectable ; le corps et l’en-tête Authorization ne sont jamais ajoutés à la ligne. Il doit précéder `errors()` dans la liste des middlewares pour enregistrer son statut final.
+- Le logger transmet la durée et le statut au hook `metrics.request`. La configuration du kernel peut injecter ces métriques dans le contexte ; le middleware de compression utilise aussi `metrics.compressed` pour transmettre les tailles avant et après compression.
+- `packages/framework/src/middleware/compression.ts` négocie Brotli, gzip ou deflate à partir des facteurs `q`, sérialise les réponses `data` et compresse de façon asynchrone au-dessus de 1 Ko par défaut. Il ajoute `Vary: Accept-Encoding` aux réponses éligibles et retire un éventuel `Content-Length` devenu invalide après compression.
+- La compression ignore les réponses sans corps de données, les statuts 1xx, 204, 205 et 304, les flux (dont SSE), les images autres que SVG et les réponses qui portent déjà `Content-Encoding`.
+- J’ai ajouté les tests de journalisation et `packages/framework/test/middleware/compression.test.ts`, couvrant les statuts 404/405/429, les erreurs, les q-values, les encodages gzip/Brotli/deflate, le seuil, `Vary`, les métriques et les exclusions.
+
+`npm run typecheck` passe. `npm test` passe avec 202 tests et 100 % de couverture (instructions, branches, fonctions et lignes).
+
+## Travail réalisé le 3 décembre 2026
+
 J’ai regroupé les vérifications de l’ordre des middlewares dans `packages/framework/test/middleware/order.test.ts` :
 
 - Un test vérifie l’ordre exact des middlewares globaux enregistrés, des groupes externe puis interne, et de la route.
@@ -74,3 +86,15 @@ J’ai regroupé les vérifications de l’ordre des middlewares dans `packages/
 - Le kernel de cette branche (`packages/framework/src/kernel/kernel.ts`) composait déjà les middlewares globaux avant ceux de la route et les appliquait aux erreurs de résolution. Je n’ai donc pas modifié son comportement.
 
 Je n’ai pas lancé les tests ni le typecheck pour ce changement.
+
+## Travail réalisé le 3 décembre 2026 — PR3.2
+
+J’ai ajouté la limitation de débit en fenêtre glissante :
+
+- `packages/framework/src/middleware/rate-limit.ts` garde les horodatages par IP, renvoie `429` avec `Retry-After` arrondi à la seconde supérieure et ne programme qu’une minuterie par IP. La minuterie suivante est calée sur l’expiration la plus proche et disparaît quand la liste est vide. `dispose()` annule toutes les minuteries.
+- Le middleware `rateLimit({ skip })` utilise les valeurs `rateLimit.max` et `rateLimit.windowMs` de la configuration. `skip(ctx)` permet d’exclure une route telle que `/health`.
+- `packages/framework/src/kernel/kernel.ts` récupère automatiquement les middlewares globaux disposables et les libère dans `stop()`, même si aucun serveur n’a été démarré.
+- L’option `server.trustProxy`, désactivée par défaut, autorise la lecture du premier IP de `X-Forwarded-For` uniquement quand le déploiement déclare le proxy de confiance. Elle est exposée par `TRUST_PROXY` dans `.env.example` et la configuration de l’API.
+- `packages/framework/test/middleware/rate-limit.test.ts` vérifie les réponses 429 et `Retry-After`, la reprise après expiration, l’isolation par IP, `skip`, la confiance proxy, l’annulation des minuteries et l’arrêt du kernel.
+
+`npm run typecheck` passe. `npm test` passe avec 186 tests et 100 % de couverture.

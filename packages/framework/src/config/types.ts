@@ -1,6 +1,6 @@
 export type FrameworkConfig = Readonly<{
   env: "development" | "production" | "test";
-  server: Readonly<{ host: string; port: number }>;
+  server: Readonly<{ host: string; port: number; trustProxy: boolean }>;
   database: Readonly<{ url: string }>;
   auth: Readonly<{ jwtSecret: string; tokenTtlSeconds: number; bcryptCost: number }>;
   cors: Readonly<{ enabled: boolean; origins: readonly string[] }>;

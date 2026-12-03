@@ -2,7 +2,11 @@ import { defineConfig } from "@carnet/framework";
 
 export default defineConfig({
   env: process.env.NODE_ENV ?? "development",
-  server: { host: process.env.HOST, port: process.env.PORT },
+  server: {
+    host: process.env.HOST,
+    port: process.env.PORT,
+    trustProxy: process.env.TRUST_PROXY ?? "false",
+  },
   database: { url: process.env.DATABASE_URL },
   auth: {
     jwtSecret: process.env.JWT_SECRET, 

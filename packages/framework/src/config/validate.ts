@@ -82,6 +82,7 @@ export function validateConfig(raw: unknown): FrameworkConfig {
     server: {
       host: read(string(), server, "server", "host", "0.0.0.0"),
       port: read(int({ coerce: true, min: 1, max: 65535 }), server, "server", "port"),
+      trustProxy: read(boolean({ coerce: true }), server, "server", "trustProxy", false),
     },
     database: { url: read(string(), database, "database", "url") },
     auth: {

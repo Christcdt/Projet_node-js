@@ -1,6 +1,11 @@
 import { Buffer } from "node:buffer";
 import type { Server } from "node:http";
-import type { FrameworkConfig, HttpMethod, HttpResponse } from "../http/types.ts";
+import type {
+  FrameworkConfig,
+  HttpMethod,
+  HttpResponse,
+  Metrics,
+} from "../http/types.ts";
 import type { Context } from "../http/types.ts";
 import { HttpError } from "../http/errors.ts";
 import { queryParams } from "../http/query.ts";
@@ -29,6 +34,7 @@ export type KernelDatabase = Readonly<{
 export type KernelOptions = Readonly<{
   config: FrameworkConfig;
   middleware?: readonly Middleware[];
+  metrics?: Metrics;
   database?: KernelDatabase;
   disposables?: readonly Readonly<{ dispose(): void }>[];
   createServer?: (dispatch: Dispatch) => Server;
@@ -48,6 +54,7 @@ const buildContext = (
   table: RouteTable,
   config: FrameworkConfig,
   resolution: Resolution<BuiltRoute>,
+  metrics?: Metrics,
 ): Context => {
   const qIndex = raw.url.indexOf("?");
   const search = qIndex === -1 ? "" : raw.url.slice(qIndex);
@@ -71,6 +78,7 @@ const buildContext = (
       resolution.kind === "method-not-allowed" ? resolution.allow : [],
     user: undefined,
     config,
+    ...(metrics === undefined ? {} : { metrics }),
     url: (name, values) => buildUrl(table, name, values),
     raw: { body: raw.body },
   };
@@ -80,12 +88,13 @@ export function createHandler(
   table: RouteTable,
   config: FrameworkConfig,
   globals: readonly Middleware[],
+  metrics?: Metrics,
 ): Dispatch {
   return (raw) => {
     const qIndex = raw.url.indexOf("?");
     const path = qIndex === -1 ? raw.url : raw.url.slice(0, qIndex);
     const resolution = resolve<BuiltRoute>(table.tree, raw.method, path);
-    const ctx = buildContext(raw, table, config, resolution);
+    const ctx = buildContext(raw, table, config, resolution, metrics);
 
     if (resolution.kind === "found") {
       const route = resolution.route.handler;
@@ -116,6 +125,19 @@ export function createKernel(options: KernelOptions): Kernel {
   let dispatch: Dispatch | undefined;
   let routeTable: RouteTable | undefined;
   const globals = options.middleware ?? [];
+  const disposables = new Set(options.disposables ?? []);
+  for (const middleware of globals) {
+    if (middleware.dispose) {
+      disposables.add(middleware as Middleware & Readonly<{ dispose(): void }>);
+    }
+  }
+  let resourcesDisposed = false;
+
+  const disposeResources = (): void => {
+    if (resourcesDisposed) return;
+    resourcesDisposed = true;
+    disposables.forEach((disposable) => disposable.dispose());
+  };
 
   const table = (): RouteTable => {
     routeTable ??= Route.freeze({
@@ -125,7 +147,7 @@ export function createKernel(options: KernelOptions): Kernel {
   };
 
   const handle: Dispatch = (raw) => {
-    dispatch ??= createHandler(table(), options.config, globals);
+    dispatch ??= createHandler(table(), options.config, globals, options.metrics);
     return dispatch(raw);
   };
 
@@ -147,16 +169,25 @@ export function createKernel(options: KernelOptions): Kernel {
 
   async function stop(timeoutMs = 10_000): Promise<void> {
     const s = server;
-    if (!s) return;
+    if (!s) {
+      disposeResources();
+      return;
+    }
     server = undefined;
-    const closed = new Promise<void>((ok) => s.close(() => ok()));
-    s.closeIdleConnections();
-    const timer = setTimeout(() => s.closeAllConnections(), timeoutMs);
-    timer.unref();
-    await closed;
-    clearTimeout(timer);
-    await options.database?.close();
-    options.disposables?.forEach((d) => d.dispose());
+    try {
+      const closed = new Promise<void>((ok) => s.close(() => ok()));
+      s.closeIdleConnections();
+      const timer = setTimeout(() => s.closeAllConnections(), timeoutMs);
+      timer.unref();
+      try {
+        await closed;
+        await options.database?.close();
+      } finally {
+        clearTimeout(timer);
+      }
+    } finally {
+      disposeResources();
+    }
   }
 
   return { boot, stop, handle, table };

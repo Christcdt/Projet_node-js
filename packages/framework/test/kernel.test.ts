@@ -16,7 +16,7 @@ import { inject } from "./helpers/inject.ts";
 const config = (port = 0): FrameworkConfig =>
   ({
     env: "test",
-    server: { host: "127.0.0.1", port },
+    server: { host: "127.0.0.1", port, trustProxy: false },
     database: { url: "postgres://test" },
     auth: { jwtSecret: "s", tokenTtlSeconds: 1, bcryptCost: 1 },
     cors: { enabled: false, origins: [] },
