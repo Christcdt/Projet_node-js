@@ -10,7 +10,7 @@ import { inject } from "../helpers/inject.ts";
 const config = (): FrameworkConfig =>
   ({
     env: "test",
-    server: { host: "127.0.0.1", port: 0 },
+    server: { host: "127.0.0.1", port: 0, trustProxy: false },
     database: { url: "postgres://test" },
     auth: { jwtSecret: "s", tokenTtlSeconds: 1, bcryptCost: 1 },
     cors: { enabled: false, origins: [] },
@@ -19,7 +19,7 @@ const config = (): FrameworkConfig =>
     rateLimit: { max: 1, windowMs: 1 },
     body: { maxBytes: 1024 },
     api: { defaultVersion: 1 },
-  }) as FrameworkConfig;
+  });
 
 const testKernel = (middleware: readonly Middleware[] = []) =>
   createKernel({ config: config(), middleware });
