@@ -4,6 +4,7 @@ export type {
   Controller,
   HttpMethod,
   HttpResponse,
+  Metrics,
   QueryParams,
   ResponseBody,
   RouteInfo,
@@ -30,6 +31,9 @@ export type {
   RouteTable,
 } from "./routing/route.ts";
 export { body, readBody } from "./middleware/body.ts";
+export { compression, negotiate } from "./middleware/compression.ts";
+export { logger } from "./middleware/logger.ts";
+export type { LogLine, LogSink } from "./middleware/logger.ts";
 export { createRateLimiter, rateLimit } from "./middleware/rate-limit.ts";
 export type {
   RateLimitMiddleware,
