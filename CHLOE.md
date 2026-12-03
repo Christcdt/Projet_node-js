@@ -66,6 +66,18 @@ J’ai ajouté l’écriture des réponses HTTP au kernel et la lecture limitée
 
 ## Travail réalisé le 3 décembre 2026
 
+J’ai ajouté la journalisation des requêtes et la compression négociée :
+
+- `packages/framework/src/middleware/logger.ts` mesure la durée autour de `next()` et écrit une ligne après son retour, y compris si une erreur remonte. La ligne contient la durée, l’IP, la méthode, le chemin sans query, l’agent utilisateur, le statut HTTP et le nom de route. Le sink est injectable ; le corps et l’en-tête Authorization ne sont jamais ajoutés à la ligne. Il doit précéder `errors()` dans la liste des middlewares pour enregistrer son statut final.
+- Le logger transmet la durée et le statut au hook `metrics.request`. La configuration du kernel peut injecter ces métriques dans le contexte ; le middleware de compression utilise aussi `metrics.compressed` pour transmettre les tailles avant et après compression.
+- `packages/framework/src/middleware/compression.ts` négocie Brotli, gzip ou deflate à partir des facteurs `q`, sérialise les réponses `data` et compresse de façon asynchrone au-dessus de 1 Ko par défaut. Il ajoute `Vary: Accept-Encoding` aux réponses éligibles et retire un éventuel `Content-Length` devenu invalide après compression.
+- La compression ignore les réponses sans corps de données, les statuts 1xx, 204, 205 et 304, les flux (dont SSE), les images autres que SVG et les réponses qui portent déjà `Content-Encoding`.
+- J’ai ajouté les tests de journalisation et `packages/framework/test/middleware/compression.test.ts`, couvrant les statuts 404/405/429, les erreurs, les q-values, les encodages gzip/Brotli/deflate, le seuil, `Vary`, les métriques et les exclusions.
+
+`npm run typecheck` passe. `npm test` passe avec 202 tests et 100 % de couverture (instructions, branches, fonctions et lignes).
+
+## Travail réalisé le 3 décembre 2026
+
 J’ai regroupé les vérifications de l’ordre des middlewares dans `packages/framework/test/middleware/order.test.ts` :
 
 - Un test vérifie l’ordre exact des middlewares globaux enregistrés, des groupes externe puis interne, et de la route.

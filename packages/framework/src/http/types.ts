@@ -38,6 +38,11 @@ export type RouteInfo = Readonly<{
   pattern: string;
 }>;
 
+export type Metrics = Readonly<{
+  request?: (durationMs: number, status: number) => void;
+  compressed?: (originalBytes: number, compressedBytes: number) => void;
+}>;
+
 export type Serializer = Readonly<{
   contentType: string;
   serialize(data: unknown): string | Buffer;
@@ -64,6 +69,7 @@ export type Context<
   allowedMethods: readonly HttpMethod[];
   user: AuthUser | undefined;
   config: FrameworkConfig;
+  metrics?: Metrics;
   url(name: string, params?: Readonly<Record<string, string | number>>): string;
   raw: Readonly<{
     body: AsyncIterable<Buffer>;
