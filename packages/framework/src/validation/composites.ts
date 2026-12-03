@@ -4,7 +4,12 @@ const isRecord = (x: unknown): x is Record<string, unknown> =>
   typeof x === "object" && x !== null && !Array.isArray(x);
 
 type Shape = Record<string, Schema<unknown>>;
-type Output<S extends Shape> = { [K in keyof S]: Infer<S[K]> };
+type OptionalKeys<S extends Shape> = {
+  [K in keyof S]-?: undefined extends Infer<S[K]> ? K : never;
+}[keyof S];
+type Output<S extends Shape> =
+  { [K in Exclude<keyof S, OptionalKeys<S>>]: Infer<S[K]> } &
+  { [K in OptionalKeys<S>]?: Exclude<Infer<S[K]>, undefined> };
 
 export const object = <S extends Shape>(shape: S): Schema<Output<S>> =>
   schema<Output<S>>((input, path) => {
@@ -34,10 +39,14 @@ export const array = <T>(item: Schema<T>, rules: { min?: number; max?: number } 
   schema<T[]>((input, path) => {
     if (!Array.isArray(input)) return fail(path, "type", "doit être une liste");
     const items: readonly unknown[] = input;
-    if (rules.min !== undefined && items.length < rules.min) return fail(path, "min", `au moins ${rules.min} éléments`);
-    if (rules.max !== undefined && items.length > rules.max) return fail(path, "max", `au plus ${rules.max} éléments`);
     const out: T[] = [];
     const issues: Issue[] = [];
+    if (rules.min !== undefined && items.length < rules.min) {
+      issues.push({ path, code: "min", message: `au moins ${rules.min} éléments` });
+    }
+    if (rules.max !== undefined && items.length > rules.max) {
+      issues.push({ path, code: "max", message: `au plus ${rules.max} éléments` });
+    }
     items.forEach((element, i) => {
       const r = item.run(element, `${path}[${i}]`);
       if (!r.ok) issues.push(...r.issues);
