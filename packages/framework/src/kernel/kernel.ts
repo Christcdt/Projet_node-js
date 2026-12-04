@@ -75,7 +75,9 @@ const buildContext = (
       pattern: route?.path ?? "",
     },
     allowedMethods:
-      resolution.kind === "method-not-allowed" ? resolution.allow : [],
+      resolution.kind === "found" || resolution.kind === "method-not-allowed"
+        ? resolution.allow
+        : [],
     user: undefined,
     config,
     ...(metrics === undefined ? {} : { metrics }),

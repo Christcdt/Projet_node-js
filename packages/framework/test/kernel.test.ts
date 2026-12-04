@@ -9,6 +9,7 @@ import type { IncomingMessage } from "node:http";
 import { Route } from "../src/routing/route.ts";
 import { json } from "../src/http/responses.ts";
 import { errors } from "../src/middleware/errors.ts";
+import { cors } from "../src/middleware/cors.ts";
 import type { FrameworkConfig, HttpResponse } from "../src/http/types.ts";
 import type { Middleware } from "../src/middleware/compose.ts";
 import { inject } from "./helpers/inject.ts";
@@ -189,4 +190,76 @@ test("boot uses nodeServer by default and duplicate names abort it", async () =>
 test("couvre les méthodes restantes du kernel", async () => {
   const kernel = createKernel({ config: config() });
   await kernel.stop();
+});
+
+test("le préflight utilise les méthodes de la route même si OPTIONS est déclaré", async () => {
+  Route.get("/items", () => json({ method: "GET" }));
+  Route.post("/items", () => json({ method: "POST" }));
+  Route.options("/items", () => json({ method: "OPTIONS" }));
+
+  const kernel = createKernel({
+    config: {
+      ...config(),
+      cors: { enabled: true, origins: ["https://client.test"] },
+    },
+    middleware: [cors(), errors()],
+  });
+  const response = await inject(kernel, {
+    method: "OPTIONS",
+    url: "/v1/items",
+    headers: {
+      origin: "https://client.test",
+      "access-control-request-method": "POST",
+    },
+  });
+
+  expect(response.status).toBe(204);
+  expect(response.headers["access-control-allow-methods"])
+    .toBe("GET, HEAD, OPTIONS, POST");
+
+  const missingRoute = await inject(kernel, {
+    method: "OPTIONS",
+    url: "/v1/missing",
+    headers: {
+      origin: "https://client.test",
+      "access-control-request-method": "POST",
+    },
+  });
+  expect(missingRoute.status).toBe(404);
+  expect(missingRoute.headers).not.toHaveProperty("access-control-allow-methods");
+  expect(missingRoute.headers["access-control-allow-origin"])
+    .toBe("https://client.test");
+});
+
+test("CORS ajoute ses en-têtes aux réponses d’erreur pour une origine autorisée", async () => {
+  Route.get("/items", () => json({ ok: true }));
+  Route.get("/explode", () => {
+    throw new Error("Échec contrôleur");
+  });
+
+  const kernel = createKernel({
+    config: {
+      ...config(),
+      cors: { enabled: true, origins: ["https://client.test"] },
+    },
+    middleware: [cors(), errors(() => {})],
+  });
+  const headers = { origin: "https://client.test" };
+  const notFound = await inject(kernel, { url: "/v1/missing", headers });
+  const methodNotAllowed = await inject(kernel, {
+    method: "POST",
+    url: "/v1/items",
+    headers,
+  });
+  const internalError = await inject(kernel, { url: "/v1/explode", headers });
+
+  for (const response of [notFound, methodNotAllowed, internalError]) {
+    expect(response.headers["access-control-allow-origin"])
+      .toBe("https://client.test");
+    expect(response.headers.vary).toBe("Origin");
+  }
+  expect(notFound.status).toBe(404);
+  expect(methodNotAllowed.status).toBe(405);
+  expect(internalError.status).toBe(500);
+  expect(JSON.parse(internalError.text).error.code).toBe("INTERNAL_ERROR");
 });
