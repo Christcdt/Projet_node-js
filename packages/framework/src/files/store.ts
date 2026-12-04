@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, unlink, writeFile } from "node:fs/promises";
 import { resolve, sep } from "node:path";
 import { HttpError } from "../http/errors.ts";
 import type { FrameworkConfig, StoredFile } from "../http/types.ts";
@@ -56,4 +56,16 @@ export async function storeUpload(
   await mkdir(cfg.dir, { recursive: true });
   await writeFile(safeJoin(cfg.dir, name), content, { flag: "wx" });
   return { name, type: kind.type, size: content.length };
+}
+
+export async function removeStoredUpload(
+  file: StoredFile,
+  cfg: FrameworkConfig["uploads"],
+): Promise<void> {
+  try {
+    await unlink(safeJoin(cfg.dir, file.name));
+  } catch (error: unknown) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw error;
+  }
 }

@@ -1,8 +1,8 @@
 import { expect, test } from "vitest";
 import { Buffer } from "node:buffer";
 import { Readable } from "node:stream";
-import { symlink, writeFile, mkdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { symlink, writeFile, mkdir, readFile, rm } from "node:fs/promises";
+import { basename, join } from "node:path";
 import { tmpdir } from "node:os";
 import {
   extractBoundary,
@@ -10,6 +10,7 @@ import {
 } from "../src/files/multipart.ts";
 import {
   detectFileType,
+  removeStoredUpload,
   safeJoin,
   storeUpload,
 } from "../src/files/store.ts";
@@ -20,6 +21,8 @@ import { HttpError } from "../src/http/errors.ts";
 import type { Context } from "../src/http/types.ts";
 import { currentUploadDir } from "./helpers/context.js";
 import { Route } from "../src/routing/route.ts";
+import { createRouteTree } from "../src/routing/tree.ts";
+import { resolve } from "../src/routing/resolve.ts";
 
 const uploads = () => ({
   dir: currentUploadDir(),
@@ -156,18 +159,42 @@ test("storeUpload writes under a generated UUID name and rejects bad types", asy
   ).rejects.toMatchObject({ status: 415 });
 });
 
+test("removeStoredUpload ignores a file that has already been removed", async () => {
+  await expect(
+    removeStoredUpload(
+      { name: "already-removed.png", type: "image/png", size: 0 },
+      uploads(),
+    ),
+  ).resolves.toBeUndefined();
+});
+
+test("removeStoredUpload reports failures other than a missing file", async () => {
+  await mkdir(join(currentUploadDir(), "not-a-file"));
+  await expect(
+    removeStoredUpload(
+      { name: "not-a-file", type: "image/png", size: 0 },
+      uploads(),
+    ),
+  ).rejects.toMatchObject({ code: expect.stringMatching(/EISDIR|EPERM/) });
+});
+
 test("safeJoin refuses forged paths outside the root", async () => {
   const dir = currentUploadDir();
   expect(() => safeJoin(dir, "../../etc/passwd")).toThrow(
     expect.objectContaining({ status: 404 }) as unknown,
   );
   expect(() => safeJoin(dir, "..")).toThrow(HttpError);
+  expect(() => safeJoin(dir, "/etc/passwd")).toThrow(HttpError);
   expect(safeJoin(dir, "sub/file.png")).toBe(join(dir, "sub", "file.png"));
   expect(safeJoin(dir, dir)).toBe(dir);
 });
 
-const ctxFor = (path: string): Context<Readonly<{ path: string }>> =>
+const ctxFor = (
+  path: string,
+  requestPath = `/files/${path}`,
+): Context<Readonly<{ path: string }>> =>
   ({
+    path: requestPath,
     params: { path },
     config: { uploads: uploads() },
   }) as unknown as Context<Readonly<{ path: string }>>;
@@ -198,17 +225,40 @@ test("serveFile rejects escapes, directories, missing files and symlinks", async
   });
 
   const outsideDir = join(tmpdir(), `outside-${process.pid}-${Date.now()}`);
-  await mkdir(outsideDir);
-  await writeFile(join(outsideDir, "secret.png"), PNG);
-  await symlink(outsideDir, join(currentUploadDir(), "link"), "junction");
-  await expect(serveFile(ctxFor("link/secret.png"))).rejects.toMatchObject({
-    status: 404,
-  });
+  try {
+    await mkdir(outsideDir);
+    await writeFile(join(outsideDir, "secret.png"), PNG);
+    await symlink(outsideDir, join(currentUploadDir(), "link"), "junction");
+    await expect(serveFile(ctxFor("link/secret.png"))).rejects.toMatchObject({
+      status: 404,
+    });
+  } finally {
+    await rm(outsideDir, { recursive: true, force: true });
+  }
+});
+
+test("serveFile rejects traversal, absolute and repeated-slash URLs after route decoding", async () => {
+  const tree = createRouteTree([
+    { path: "/files/{path*}", method: "GET", handler: "files.show" },
+  ]);
+  const request = async (url: string): Promise<void> => {
+    const result = resolve(tree, "GET", url);
+    if (result.kind !== "found") throw new Error("expected /files route match");
+    await expect(serveFile(ctxFor(result.params["path"] ?? "", url))).rejects.toMatchObject({
+      status: 404,
+    });
+  };
+
+  await request("/files/..%2F..%2Fetc%2Fpasswd");
+  await request("/files/../../etc/passwd");
+  await request("/files/%2Fetc/passwd");
+  await request("/files//etc/passwd");
 });
 
 test("serveFile falls back to resolve() when the uploads dir does not exist", async () => {
   const ctx = {
     params: { path: "x.png" },
+    path: "/files/x.png",
     config: {
       uploads: {
         dir: join(currentUploadDir(), "never-created"),
@@ -258,6 +308,99 @@ test("upload stores the declared field and passes fields as body", async () => {
   expect(received?.body).toEqual({ title: "Rome" });
   expect(received?.files["cover"]?.type).toBe("image/png");
   expect(received?.files["cover"]?.name).toMatch(/\.png$/);
+});
+
+test("upload ignores the client filename and stores only under its generated name", async () => {
+  const outside = join(tmpdir(), `${basename(currentUploadDir())}-escape.png`);
+  const body = multipartBody([
+    {
+      name: "cover",
+      filename: `../../tmp/${basename(currentUploadDir())}-escape.png`,
+      contentType: "text/plain",
+      content: PNG,
+    },
+  ]);
+  let storedName: string | undefined;
+  const handler = compose([upload({ field: "cover", required: true })], (ctx) => {
+    storedName = ctx.files["cover"]?.name;
+    return passthrough();
+  });
+
+  try {
+    await expect(readFile(outside)).rejects.toMatchObject({ code: "ENOENT" });
+    await handler(uploadCtx("multipart/form-data; boundary=B", body));
+
+    expect(storedName).toMatch(/^[0-9a-f-]{36}\.png$/);
+    expect((await readFile(join(currentUploadDir(), storedName!))).equals(PNG)).toBe(true);
+    await expect(readFile(outside)).rejects.toMatchObject({ code: "ENOENT" });
+  } finally {
+    await rm(outside, { force: true });
+  }
+});
+
+test("upload rejects text disguised as a PNG by its filename and Content-Type", async () => {
+  const body = multipartBody([
+    {
+      name: "cover",
+      filename: "fake.png",
+      contentType: "image/png",
+      content: "this is plain text",
+    },
+  ]);
+  const handler = compose([upload({ field: "cover", required: true })], passthrough);
+
+  await expect(handler(uploadCtx("multipart/form-data; boundary=B", body)))
+    .rejects.toMatchObject({ status: 415, code: "UNSUPPORTED_MEDIA_TYPE" });
+});
+
+test("upload removes the stored file when downstream business work fails", async () => {
+  const body = multipartBody([
+    { name: "cover", filename: "cover.png", content: PNG },
+  ]);
+  let storedName: string | undefined;
+  const handler = compose([upload({ field: "cover", required: true })], (ctx) => {
+    storedName = ctx.files["cover"]?.name;
+    throw new HttpError(409, "CONFLICT", "Échec métier");
+  });
+
+  await expect(handler(uploadCtx("multipart/form-data; boundary=B", body)))
+    .rejects.toMatchObject({ status: 409, code: "CONFLICT" });
+  expect(storedName).toBeDefined();
+  await expect(readFile(join(currentUploadDir(), storedName!)))
+    .rejects.toMatchObject({ code: "ENOENT" });
+});
+
+test("upload removes the stored file when downstream returns an error response", async () => {
+  const body = multipartBody([
+    { name: "cover", filename: "cover.png", content: PNG },
+  ]);
+  let storedName: string | undefined;
+  const handler = compose([upload({ field: "cover", required: true })], (ctx) => {
+    storedName = ctx.files["cover"]?.name;
+    return { status: 422, headers: {}, body: { kind: "empty" as const } };
+  });
+
+  const response = await handler(uploadCtx("multipart/form-data; boundary=B", body));
+  expect(response.status).toBe(422);
+  expect(storedName).toBeDefined();
+  await expect(readFile(join(currentUploadDir(), storedName!)))
+    .rejects.toMatchObject({ code: "ENOENT" });
+});
+
+test("upload surfaces a cleanup failure instead of hiding an orphaned file", async () => {
+  const body = multipartBody([
+    { name: "cover", filename: "cover.png", content: PNG },
+  ]);
+  const handler = compose([upload({ field: "cover", required: true })], async (ctx) => {
+    const storedName = ctx.files["cover"]?.name;
+    if (storedName === undefined) throw new Error("upload missing in controller");
+    await rm(join(currentUploadDir(), storedName));
+    await mkdir(join(currentUploadDir(), storedName));
+    throw new HttpError(409, "CONFLICT", "Échec métier");
+  });
+
+  await expect(handler(uploadCtx("multipart/form-data; boundary=B", body)))
+    .rejects.toBeInstanceOf(AggregateError);
 });
 
 test("upload rejects a required file when the body is not multipart", async () => {

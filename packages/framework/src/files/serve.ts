@@ -20,9 +20,20 @@ export function typeFromExt(file: string): string {
   return TYPES[ext] ?? "application/octet-stream";
 }
 
+/** Serve a file after the calling entity route has authorized access to it. */
 export const serveFile = async (
   ctx: Context<Readonly<{ path: string }>>,
 ): Promise<HttpResponse> => {
+  // The route resolver folds empty path segments, so check the original URL
+  // too; otherwise /files//etc/passwd could become the relative path
+  // "etc/passwd" before it reaches safeJoin.
+  if (
+    ctx.path.includes("//") ||
+    ctx.params.path.split("/").some((segment) => segment === "")
+  ) {
+    throw new HttpError(404, "NOT_FOUND", "Fichier introuvable");
+  }
+
   const file = safeJoin(ctx.config.uploads.dir, ctx.params.path);
   const base = await realpath(ctx.config.uploads.dir).catch(() =>
     resolve(ctx.config.uploads.dir),
