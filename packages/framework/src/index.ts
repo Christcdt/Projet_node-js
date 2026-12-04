@@ -60,6 +60,12 @@ export type {
 } from "./kernel/kernel.ts";
 export { createHandler, createKernel } from "./kernel/kernel.ts";
 export { nodeServer } from "./kernel/node-adapter.ts";
+export { upload } from "./middleware/upload.ts";
+export type { UploadOptions } from "./middleware/upload.ts";
+export { extractBoundary, parseMultipart } from "./files/multipart.ts";
+export type { MultipartBody, MultipartPart } from "./files/multipart.ts";
+export { detectFileType, safeJoin, storeUpload } from "./files/store.ts";
+export { serveFile, typeFromExt } from "./files/serve.ts";
 export { errors } from "./middleware/errors.ts";
 export { writeResponse } from "./kernel/node-adapter.ts";
 

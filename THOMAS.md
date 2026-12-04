@@ -1,5 +1,16 @@
 # Thomas
 
+## Travail réalisé le 4 décembre 2026 — 3.6
+
+Sur la branche `3.6/televersement-et-service-de-fichiers`, réappliquée sur le `main` à jour :
+
+- `files/multipart.ts` : `extractBoundary` (frontière simple ou entre guillemets) et `parseMultipart`, qui découpe le corps sur la frontière et sépare champs texte et fichiers.
+- `files/store.ts` : `safeJoin` refuse tout chemin sortant de la racine ; `detectFileType` identifie jpeg/png/webp par signature d'octets ; `storeUpload` refuse par 415 un type non signé ou non autorisé et écrit sous un nom UUID généré avec `flag: "wx"`.
+- `middleware/upload.ts` : option de route `upload: { field, required }`, câblée dans `freeze()` en tête de la pile de la route. Les champs texte passent en `body`, le fichier stocké en `files`, et un fichier requis absent donne une 422 au format unique.
+- `files/serve.ts` : `serveFile` vérifie `realpath` contre la racine réelle (liens symboliques refusés), refuse répertoires et inexistants en 404, et sert en streaming avec `content-length`, `cache-control` et type par extension.
+
+`npm run typecheck` et `npm test` passent avec une couverture à 100 %.
+
 ## Travail réalisé le 29 novembre 2026 — 2.7
 
 Sur la branche `2.7/kernel-query-params-inject`, j'ai livré le kernel, les paramètres de requête et `inject()` :
