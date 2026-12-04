@@ -11,6 +11,18 @@ Sur la branche `3.6/televersement-et-service-de-fichiers`, réappliquée sur le 
 
 `npm run typecheck` et `npm test` passent avec une couverture à 100 %.
 
+## Travail réalisé le 4 décembre 2026 — 3.9
+
+Sur la branche `3.9/cors-et-pre-verification`, j'ai livré le middleware CORS (MW-10). L'implémentation intégrée dans `main` (`packages/framework/src/middleware/cors.ts`) suit ces principes :
+
+- Origine vérifiée par correspondance exacte contre `config.cors.origins` — jamais de `*`.
+- Origine refusée : 403 au format d'erreur unique (`CORS_FORBIDDEN`).
+- Préflight (`OPTIONS` + `Access-Control-Request-Method`) : 204, `access-control-allow-methods` issu de `ctx.allowedMethods` calculé par le kernel (405), `allow-headers` restreint, `max-age` de 600.
+- Réponses normales : `access-control-allow-origin` renvoie l'origine exacte et `Vary: Origin` est fusionné proprement avec les en-têtes existants pour ne pas casser le cache.
+- Requêtes sans en-tête `Origin` ou avec CORS désactivé : passage direct.
+
+Les tests couvrent désactivation, origine absente, origine refusée au format unique, préflight et fusion `Vary`. `npm run typecheck` et `npm test` passent avec une couverture à 100 %.
+
 ## Travail réalisé le 29 novembre 2026 — 2.7
 
 Sur la branche `2.7/kernel-query-params-inject`, j'ai livré le kernel, les paramètres de requête et `inject()` :
