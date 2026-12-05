@@ -7,6 +7,7 @@ export type Schema<T> = Readonly<{
   run: (input: unknown, path: string) => Result<T>;
   safeParse: (input: unknown) => Result<T>;
   parse: (input: unknown) => T; 
+  refine: (check: (value: T) => boolean, message: string) => Schema<T>; // <-- Ajouté ici
 }>;
 
 export type Infer<S> = S extends Schema<infer T> ? T : never;
@@ -22,6 +23,17 @@ export function schema<T>(runFn: (input: unknown, path: string) => Result<T>): S
             const result = runFn(input, "");
             if (!result.ok) throw new ValidationError(result.issues);
             return result.value;
+        },
+        // Ajout de la méthode refine
+        refine: (check: (value: T) => boolean, message: string) => {
+            return schema((input, path) => {
+                const result = runFn(input, path);
+                if (!result.ok) return result;
+                if (!check(result.value)) {
+                    return fail(path, "refine", message);
+                }
+                return result;
+            });
         }
     };
 }
