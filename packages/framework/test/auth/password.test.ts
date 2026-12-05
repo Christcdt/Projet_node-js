@@ -39,4 +39,11 @@ describe("SEC-01 — Hachage des mots de passe", () => {
     
     await expect(hashPassword(longPwd, cost)).rejects.toThrow();
   });
+
+  it("refuse une vérification de plus de 72 octets", async () => {
+    const acceptedPwd = "a".repeat(72);
+    const hash = await hashPassword(acceptedPwd, cost);
+
+    await expect(verifyPassword(`${acceptedPwd}x`, hash)).resolves.toBe(false);
+  });
 });

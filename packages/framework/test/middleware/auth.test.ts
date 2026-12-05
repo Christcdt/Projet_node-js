@@ -26,6 +26,10 @@ describe("SEC-03 — Middlewares auth(), optionalAuth() et role()", () => {
     Route.get("/admin", () => json({ message: "admin" }), {
       middleware: [auth(), role("admin")],
     });
+
+    Route.get("/admin-role-only", () => json({ message: "admin" }), {
+      middleware: [role("admin")],
+    });
   });
 
   afterEach(() => {
@@ -77,6 +81,16 @@ describe("SEC-03 — Middlewares auth(), optionalAuth() et role()", () => {
     });
 
     expect(res.status).toBe(200);
+  });
+
+  it("role : renvoie 401 si aucun utilisateur n'est présent", async () => {
+    const res = await inject(testKernel({ config }), {
+      url: "/v1/admin-role-only",
+    });
+
+    expect(res.status).toBe(401);
+    const body = JSON.parse(res.text);
+    expect(body.error.code).toBe("UNAUTHENTICATED");
   });
 
   it("optionalAuth : continue sans utilisateur si aucun jeton n'est fourni", async () => {

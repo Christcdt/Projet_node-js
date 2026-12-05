@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
+import jwt from "jsonwebtoken";
 import { signToken, verifyToken } from "../../src/auth/token.ts";
 import { HttpError } from "../../src/http/errors.ts";
 
@@ -45,5 +46,45 @@ describe("SEC-02 — Jetons signés et vérifiés", () => {
     const token = signToken({ id: 1, role: "user" }, wrongSecret, ttl);
     
     expect(() => verifyToken(token, secret)).toThrow(HttpError);
+  });
+
+  it("rejette un jeton avec algorithme none", () => {
+    const now = Math.floor(Date.now() / 1000);
+    const header = Buffer.from(JSON.stringify({ alg: "none", typ: "JWT" })).toString("base64url");
+    const payload = Buffer.from(JSON.stringify({
+      sub: "1",
+      role: "user",
+      iat: now,
+      exp: now + ttl,
+    })).toString("base64url");
+    const token = `${header}.${payload}.`;
+
+    let caught: unknown;
+    try {
+      verifyToken(token, secret);
+    } catch (error: unknown) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(HttpError);
+    expect(caught).toMatchObject({ status: 401, code: "TOKEN_INVALID" });
+  });
+
+  it("rejette des claims signés qui ne respectent pas le schéma", () => {
+    const token = jwt.sign({ role: "moderator" }, secret, {
+      algorithm: "HS256",
+      subject: "1",
+      expiresIn: ttl,
+    });
+
+    let caught: unknown;
+    try {
+      verifyToken(token, secret);
+    } catch (error: unknown) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(HttpError);
+    expect(caught).toMatchObject({ status: 401, code: "TOKEN_INVALID" });
   });
 });

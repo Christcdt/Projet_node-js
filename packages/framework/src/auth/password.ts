@@ -8,5 +8,8 @@ export async function hashPassword(plain: string, cost: number): Promise<string>
 }
 
 export async function verifyPassword(plain: string, hash: string): Promise<boolean> {
+  if (Buffer.byteLength(plain, "utf8") > 72) {
+    return false;
+  }
   return bcrypt.compare(plain, hash);
 }
