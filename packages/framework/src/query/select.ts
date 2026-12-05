@@ -1,6 +1,7 @@
-import type { Executor } from "./connection.ts";
 import { compileConditions, snapshotValue } from "./conditions.ts";
 import type { Condition } from "./conditions.ts";
+import { executeWith } from "./rows.ts";
+import type { Execute } from "./rows.ts";
 import {
   QueryError,
   assertOperator,
@@ -63,7 +64,7 @@ export type SelectBuilder<
   offset(n: number): SelectBuilder<Name, Cols, Selected, Joined, Aliases>;
   withTotal(): SelectBuilder<Name, Cols, Selected, Joined, Aliases | "total">;
   toSQL(): { text: string; values: readonly unknown[] };
-  execute(executor: Executor): Promise<{ rows: unknown[] }>;
+  execute: Execute;
 }>;
 
 type Table = TableDef<string, readonly string[]>;
@@ -288,10 +289,7 @@ export function select<
         return makeBuilder<J, A | "total">({ ...state, total: true });
       },
       toSQL,
-      async execute(executor) {
-        const { text, values } = toSQL();
-        return executor.query(text, values);
-      },
+      execute: executeWith(toSQL),
     });
   };
 

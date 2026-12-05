@@ -1,12 +1,15 @@
-import type { Executor } from "./connection.ts";
 import { compileConditions, snapshotValue } from "./conditions.ts";
 import type { Condition } from "./conditions.ts";
+import { executeWith } from "./rows.ts";
+import type { Execute } from "./rows.ts";
 import { QueryError, assertOperator, qualify, quoteIdentifier } from "./table.ts";
 import type { Operator, TableDef } from "./table.ts";
 
 type Sql = { text: string; values: readonly unknown[] };
 type Assignments<Cols extends readonly string[]> = Readonly<Partial<Record<Cols[number], unknown>>>;
 
+// Expression typée pour les mises à jour relatives : "position" = "position" + $n.
+// Pas de SQL brut : la colonne est vérifiée par set(), le nombre est lié comme une valeur.
 export class Increment {
   readonly column: string;
   readonly amount: number;
@@ -26,7 +29,7 @@ export type InsertBuilder<Name extends string, Cols extends readonly string[]> =
   values(row: Assignments<Cols>): InsertBuilder<Name, Cols>;
   returning(...columns: readonly Cols[number][]): InsertBuilder<Name, Cols>;
   toSQL(): Sql;
-  execute(executor: Executor): Promise<{ rows: unknown[] }>;
+  execute: Execute;
 }>;
 
 export type UpdateBuilder<Name extends string, Cols extends readonly string[]> = Readonly<{
@@ -34,14 +37,14 @@ export type UpdateBuilder<Name extends string, Cols extends readonly string[]> =
   where(col: Cols[number], op: Operator, value?: unknown): UpdateBuilder<Name, Cols>;
   returning(...columns: readonly Cols[number][]): UpdateBuilder<Name, Cols>;
   toSQL(): Sql;
-  execute(executor: Executor): Promise<{ rows: unknown[] }>;
+  execute: Execute;
 }>;
 
 export type DeleteBuilder<Name extends string, Cols extends readonly string[]> = Readonly<{
   where(col: Cols[number], op: Operator, value?: unknown): DeleteBuilder<Name, Cols>;
   returning(...columns: readonly Cols[number][]): DeleteBuilder<Name, Cols>;
   toSQL(): Sql;
-  execute(executor: Executor): Promise<{ rows: unknown[] }>;
+  execute: Execute;
 }>;
 
 type Entry = readonly [column: string, value: unknown];
@@ -113,10 +116,7 @@ export function insertInto<Name extends string, Cols extends readonly string[]>(
         return make({ ...state, returning: checkReturning(t, columns) });
       },
       toSQL,
-      async execute(executor) {
-        const { text, values } = toSQL();
-        return executor.query(text, values);
-      },
+      execute: executeWith(toSQL),
     });
   };
 
@@ -171,10 +171,7 @@ export function update<Name extends string, Cols extends readonly string[]>(
         return make({ ...state, returning: checkReturning(t, columns) });
       },
       toSQL,
-      async execute(executor) {
-        const { text, values } = toSQL();
-        return executor.query(text, values);
-      },
+      execute: executeWith(toSQL),
     });
   };
 
@@ -188,6 +185,7 @@ export function deleteFrom<Name extends string, Cols extends readonly string[]>(
 
   const make = (state: State): DeleteBuilder<Name, Cols> => {
     const toSQL = (): Sql => {
+      // Garde-fou : jamais de suppression de toute la table par accident.
       if (state.conditions.length === 0) throw new QueryError("DELETE sans WHERE refusé");
       const values: unknown[] = [];
       const text =
@@ -205,10 +203,7 @@ export function deleteFrom<Name extends string, Cols extends readonly string[]>(
         return make({ ...state, returning: checkReturning(t, columns) });
       },
       toSQL,
-      async execute(executor) {
-        const { text, values } = toSQL();
-        return executor.query(text, values);
-      },
+      execute: executeWith(toSQL),
     });
   };
 

@@ -1,5 +1,6 @@
 import type pg from "pg";
-import { QueryError } from "./table.js";
+import { QueryError } from "./table.ts";
+import { transaction } from "./transaction.ts";
 
 export type Executor = Readonly<{
   query(text: string, values: readonly unknown[]): Promise<{ rows: unknown[] }>;
@@ -52,6 +53,24 @@ export function postgres() {
       };
     },
     
+    // Une transaction sur un client dédié du pool : BEGIN, travail, COMMIT, ou ROLLBACK.
+    async transaction<T>(work: (tx: Executor) => Promise<T>): Promise<T> {
+      if (!pool) throw new QueryError("Base non connectée : appeler kernel.boot()");
+      const p = pool;
+      return transaction(
+        {
+          async connect() {
+            const client = await p.connect();
+            return {
+              query: (text: string, values: readonly unknown[]) => client.query(text, [...values]),
+              release: (destroy?: boolean) => client.release(destroy),
+            };
+          },
+        },
+        work
+      );
+    },
+
     async close(): Promise<void> {
       const currentPool = pool;
       if (!currentPool) return;
