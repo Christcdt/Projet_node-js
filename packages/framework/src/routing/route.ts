@@ -6,6 +6,7 @@ import { compilePattern, RouteError } from "./pattern.ts";
 import type { Segment } from "./pattern.ts";
 import { createRouteTree } from "./tree.ts";
 import type { RouteNode } from "./tree.ts";
+import type { Schema } from "../validation/core.ts";
 
 export type RouteOptions = Readonly<{
   middleware?: readonly Middleware[];
@@ -149,12 +150,45 @@ function buildTable(
   return { routes, tree, byName };
 }
 
+type Params = Readonly<Record<string, string>>;
+type BodyMethod = "POST" | "PUT" | "PATCH";
+type BodyOptions<B> = RouteOptions & Readonly<{ body: Schema<B> }>;
+
+// Surcharge 1 : route sans schéma, le contrôleur reçoit le corps brut (`unknown`).
+// Surcharge 2 : le type du schéma doit être celui que le contrôleur attend.
+type DeclareWithBody = {
+  (path: string, controller: Controller, opts?: RouteOptions): RouteBuilder;
+  <B>(path: string, controller: Controller<Params, B>, opts: BodyOptions<B>): RouteBuilder;
+};
+
+// Valide ctx.body avant le contrôleur : un corps invalide lève ValidationError (422)
+// et le contrôleur n'est jamais appelé. L'enveloppe efface le paramètre de corps après
+// vérification : la table ne stocke que des `Controller`.
+function withBody<B>(schema: Schema<B>, controller: Controller<Params, B>): Controller {
+  return async (ctx) => controller({ ...ctx, body: schema.parse(ctx.body) });
+}
+
+function declareWithBody(method: BodyMethod): DeclareWithBody {
+  function declare(path: string, controller: Controller, opts?: RouteOptions): RouteBuilder;
+  function declare<B>(path: string, controller: Controller<Params, B>, opts: BodyOptions<B>): RouteBuilder;
+  function declare<B>(
+    path: string,
+    controller: Controller<Params, B>,
+    opts?: RouteOptions & Partial<Pick<BodyOptions<B>, "body">>,
+  ): RouteBuilder {
+    const schema = opts?.body;
+    // Sans schéma, seule la surcharge 1 est possible : B vaut alors `unknown`.
+    return add(method, path, schema === undefined ? (controller as Controller) : withBody(schema, controller), opts);
+  }
+  return declare;
+}
+
 export const Route = {
   get: (p: string, c: Controller, o?: RouteOptions) => add("GET", p, c, o),
   head: (p: string, c: Controller, o?: RouteOptions) => add("HEAD", p, c, o),
-  post: (p: string, c: Controller, o?: RouteOptions) => add("POST", p, c, o),
-  put: (p: string, c: Controller, o?: RouteOptions) => add("PUT", p, c, o),
-  patch: (p: string, c: Controller, o?: RouteOptions) => add("PATCH", p, c, o),
+  post: declareWithBody("POST"),
+  put: declareWithBody("PUT"),
+  patch: declareWithBody("PATCH"),
   delete: (p: string, c: Controller, o?: RouteOptions) => add("DELETE", p, c, o),
   options: (p: string, c: Controller, o?: RouteOptions) =>
     add("OPTIONS", p, c, o),
