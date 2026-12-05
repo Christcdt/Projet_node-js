@@ -3,6 +3,8 @@ import { QueryError, table } from "../../src/query/table.ts";
 import { transaction } from "../../src/query/transaction.ts";
 import type { TxClient, TxPool } from "../../src/query/transaction.ts";
 import { insertInto } from "../../src/query/write.ts";
+import { object } from "../../src/validation/composites.ts";
+import { int } from "../../src/validation/scalars.ts";
 
 const journeys = table("journeys", ["id", "title"] as const);
 
@@ -109,5 +111,15 @@ describe("transaction", () => {
     const { log, pool } = fakePool();
     await transaction(pool, (tx) => insertInto(journeys).values({ title: "a" }).returning("id").execute(tx));
     expect(log).toEqual(["BEGIN", 'INSERT INTO "journeys" ("title") VALUES ($1) RETURNING "id"', "COMMIT", "release"]);
+  });
+
+  it("tx expose les mêmes builders liés que db avec execute(schéma)", async () => {
+    const { log, pool } = fakePool();
+    const rows = await transaction(pool, (tx) =>
+      tx.from(journeys).select("id").execute(object({ id: int() })),
+    );
+
+    expect(rows).toEqual([{ id: 1 }]);
+    expect(log).toEqual(["BEGIN", 'SELECT "id" FROM "journeys"', "COMMIT", "release"]);
   });
 });

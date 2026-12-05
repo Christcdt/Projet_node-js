@@ -1,6 +1,10 @@
 import { describe, expect, test, vi, beforeEach } from "vitest";
 import { postgres } from "../../src/query/connection.js";
-import { QueryError } from "../../src/query/table.js";
+import { QueryError, table } from "../../src/query/table.js";
+import { object } from "../../src/validation/composites.ts";
+import { int } from "../../src/validation/scalars.ts";
+
+const journeys = table("journeys", ["id"] as const);
 
 const mockQuery = vi.fn();
 const mockEnd = vi.fn();
@@ -103,6 +107,20 @@ describe("QB-01 : Connexion", () => {
     const res = await ex.query("SELECT * FROM users", [1]);
     expect(res.rows).toEqual([{ id: 1 }]);
     expect(mockQuery).toHaveBeenCalledWith("SELECT * FROM users", [1]);
+  });
+
+  test("la base expose des builders liés avec execute(schéma)", async () => {
+    const db = postgres();
+    await db.connect("postgres://localhost:5432/test");
+    mockQuery.mockResolvedValueOnce({ rows: [{ id: "1" }] });
+
+    const rows: { id: number }[] = await db
+      .from(journeys)
+      .select("id")
+      .execute(object({ id: int({ coerce: true }) }));
+
+    expect(rows).toEqual([{ id: 1 }]);
+    expect(mockQuery).toHaveBeenLastCalledWith('SELECT "id" FROM "journeys"', []);
   });
 
   test("executor() encapsule les erreurs SQL (instance Error)", async () => {

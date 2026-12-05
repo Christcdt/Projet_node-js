@@ -1,7 +1,8 @@
 import { compileConditions, snapshotValue } from "./conditions.ts";
 import type { Condition } from "./conditions.ts";
-import { executeWith } from "./rows.ts";
-import type { Execute } from "./rows.ts";
+import { executeWith, executeWithExecutor } from "./rows.ts";
+import type { BoundExecute, Execute } from "./rows.ts";
+import type { Executor } from "./connection.ts";
 import {
   QueryError,
   assertOperator,
@@ -21,50 +22,51 @@ export type SelectBuilder<
   Cols extends readonly string[],
   Selected extends readonly Cols[number][],
   Joined extends string = never,
-  Aliases extends string = never
+  Aliases extends string = never,
+  Execution extends Execute | BoundExecute = Execute
 > = Readonly<{
   innerJoin<JName extends string, JCols extends readonly string[]>(
     joined: TableDef<JName, JCols>,
     left: Ref<Name, Cols, Joined>,
     right: `${JName}.${JCols[number]}`
-  ): SelectBuilder<Name, Cols, Selected, Joined | `${JName}.${JCols[number]}`, Aliases>;
+  ): SelectBuilder<Name, Cols, Selected, Joined | `${JName}.${JCols[number]}`, Aliases, Execution>;
   leftJoin<JName extends string, JCols extends readonly string[]>(
     joined: TableDef<JName, JCols>,
     left: Ref<Name, Cols, Joined>,
     right: `${JName}.${JCols[number]}`
-  ): SelectBuilder<Name, Cols, Selected, Joined | `${JName}.${JCols[number]}`, Aliases>;
-  select(...columns: readonly Ref<Name, Cols, Joined>[]): SelectBuilder<Name, Cols, Selected, Joined, Aliases>;
+  ): SelectBuilder<Name, Cols, Selected, Joined | `${JName}.${JCols[number]}`, Aliases, Execution>;
+  select(...columns: readonly Ref<Name, Cols, Joined>[]): SelectBuilder<Name, Cols, Selected, Joined, Aliases, Execution>;
   selectAs<A extends string>(
     column: Ref<Name, Cols, Joined>,
     alias: A
-  ): SelectBuilder<Name, Cols, Selected, Joined, Aliases | A>;
+  ): SelectBuilder<Name, Cols, Selected, Joined, Aliases | A, Execution>;
   count<A extends string>(
     column: Ref<Name, Cols, Joined> | "*",
     alias: A
-  ): SelectBuilder<Name, Cols, Selected, Joined, Aliases | A>;
+  ): SelectBuilder<Name, Cols, Selected, Joined, Aliases | A, Execution>;
   countDistinct<A extends string>(
     column: Ref<Name, Cols, Joined>,
     alias: A
-  ): SelectBuilder<Name, Cols, Selected, Joined, Aliases | A>;
+  ): SelectBuilder<Name, Cols, Selected, Joined, Aliases | A, Execution>;
   max<A extends string>(
     column: Ref<Name, Cols, Joined>,
     alias: A
-  ): SelectBuilder<Name, Cols, Selected, Joined, Aliases | A>;
+  ): SelectBuilder<Name, Cols, Selected, Joined, Aliases | A, Execution>;
   arrayAgg<A extends string>(
     column: Ref<Name, Cols, Joined>,
     alias: A
-  ): SelectBuilder<Name, Cols, Selected, Joined, Aliases | A>;
-  where(col: Ref<Name, Cols, Joined>, op: Operator, value?: unknown): SelectBuilder<Name, Cols, Selected, Joined, Aliases>;
-  groupBy(...columns: readonly Ref<Name, Cols, Joined>[]): SelectBuilder<Name, Cols, Selected, Joined, Aliases>;
+  ): SelectBuilder<Name, Cols, Selected, Joined, Aliases | A, Execution>;
+  where(col: Ref<Name, Cols, Joined>, op: Operator, value?: unknown): SelectBuilder<Name, Cols, Selected, Joined, Aliases, Execution>;
+  groupBy(...columns: readonly Ref<Name, Cols, Joined>[]): SelectBuilder<Name, Cols, Selected, Joined, Aliases, Execution>;
   orderBy(
     col: Ref<Name, Cols, Joined> | Aliases,
     dir?: "asc" | "desc"
-  ): SelectBuilder<Name, Cols, Selected, Joined, Aliases>;
-  limit(n: number): SelectBuilder<Name, Cols, Selected, Joined, Aliases>;
-  offset(n: number): SelectBuilder<Name, Cols, Selected, Joined, Aliases>;
-  withTotal(): SelectBuilder<Name, Cols, Selected, Joined, Aliases | "total">;
+  ): SelectBuilder<Name, Cols, Selected, Joined, Aliases, Execution>;
+  limit(n: number): SelectBuilder<Name, Cols, Selected, Joined, Aliases, Execution>;
+  offset(n: number): SelectBuilder<Name, Cols, Selected, Joined, Aliases, Execution>;
+  withTotal(): SelectBuilder<Name, Cols, Selected, Joined, Aliases | "total", Execution>;
   toSQL(): { text: string; values: readonly unknown[] };
-  execute: Execute;
+  execute: Execution;
 }>;
 
 type Table = TableDef<string, readonly string[]>;
@@ -110,7 +112,25 @@ export function select<
 >(
   t: TableDef<Name, Cols>,
   columns: Selected
-): SelectBuilder<Name, Cols, Selected> {
+): SelectBuilder<Name, Cols, Selected>;
+export function select<
+  Name extends string,
+  Cols extends readonly string[],
+  Selected extends readonly Cols[number][]
+>(
+  t: TableDef<Name, Cols>,
+  columns: Selected,
+  executor: Executor
+): SelectBuilder<Name, Cols, Selected, never, never, BoundExecute>;
+export function select<
+  Name extends string,
+  Cols extends readonly string[],
+  Selected extends readonly Cols[number][]
+>(
+  t: TableDef<Name, Cols>,
+  columns: Selected,
+  executor?: Executor
+): SelectBuilder<Name, Cols, Selected, never, never, Execute | BoundExecute> {
   for (const column of columns) {
     if (!t.columns.includes(column)) {
       throw new QueryError(`Colonne inconnue « ${column} » sur ${t.name}`);
@@ -172,9 +192,14 @@ export function select<
     return { ...state, aggregates: [...state.aggregates, { sql, alias }] };
   };
 
-  const makeBuilder = <J extends string, A extends string>(
-    state: BuilderState
-  ): SelectBuilder<Name, Cols, Selected, J, A> => {
+  const executeFor = executor === undefined
+    ? (toSQL: () => { text: string; values: readonly unknown[] }) => executeWith(toSQL)
+    : (toSQL: () => { text: string; values: readonly unknown[] }) => executeWithExecutor(toSQL, executor);
+
+  const makeBuilder = <J extends string, A extends string, E extends Execute | BoundExecute>(
+    state: BuilderState,
+    makeExecute: (toSQL: () => { text: string; values: readonly unknown[] }) => E
+  ): SelectBuilder<Name, Cols, Selected, J, A, E> => {
     const toSQL = (): { text: string; values: readonly unknown[] } => {
       const values: unknown[] = [];
       const joined = state.joins.length > 0;
@@ -220,14 +245,14 @@ export function select<
         left: string,
         right: `${JName}.${JCols[number]}`
       ) {
-        return makeBuilder<J | `${JName}.${JCols[number]}`, A>(addJoin(state, "INNER", joined, left, right));
+        return makeBuilder<J | `${JName}.${JCols[number]}`, A, E>(addJoin(state, "INNER", joined, left, right), makeExecute);
       },
       leftJoin<JName extends string, JCols extends readonly string[]>(
         joined: TableDef<JName, JCols>,
         left: string,
         right: `${JName}.${JCols[number]}`
       ) {
-        return makeBuilder<J | `${JName}.${JCols[number]}`, A>(addJoin(state, "LEFT", joined, left, right));
+        return makeBuilder<J | `${JName}.${JCols[number]}`, A, E>(addJoin(state, "LEFT", joined, left, right), makeExecute);
       },
       select(...refs) {
         const added = refs.map((ref): Choice => ({
@@ -235,37 +260,37 @@ export function select<
           alias: undefined,
           bare: !ref.includes("."),
         }));
-        return makeBuilder<J, A>({ ...state, choices: [...state.choices, ...added] });
+        return makeBuilder<J, A, E>({ ...state, choices: [...state.choices, ...added] }, makeExecute);
       },
       selectAs<AA extends string>(column: string, alias: AA) {
         const ref = resolve(state.tables, column);
         assertAlias(state, alias);
         const choice: Choice = { ref, alias, bare: !column.includes(".") };
-        return makeBuilder<J, A | AA>({ ...state, choices: [...state.choices, choice] });
+        return makeBuilder<J, A | AA, E>({ ...state, choices: [...state.choices, choice] }, makeExecute);
       },
       count<AA extends string>(column: string, alias: AA) {
-        return makeBuilder<J, A | AA>(addAggregate(state, "COUNT", column, alias));
+        return makeBuilder<J, A | AA, E>(addAggregate(state, "COUNT", column, alias), makeExecute);
       },
       countDistinct<AA extends string>(column: string, alias: AA) {
-        return makeBuilder<J, A | AA>(addAggregate(state, "COUNT DISTINCT", column, alias));
+        return makeBuilder<J, A | AA, E>(addAggregate(state, "COUNT DISTINCT", column, alias), makeExecute);
       },
       max<AA extends string>(column: string, alias: AA) {
-        return makeBuilder<J, A | AA>(addAggregate(state, "MAX", column, alias));
+        return makeBuilder<J, A | AA, E>(addAggregate(state, "MAX", column, alias), makeExecute);
       },
       arrayAgg<AA extends string>(column: string, alias: AA) {
-        return makeBuilder<J, A | AA>(addAggregate(state, "ARRAY_AGG", column, alias));
+        return makeBuilder<J, A | AA, E>(addAggregate(state, "ARRAY_AGG", column, alias), makeExecute);
       },
       where(col, op, value) {
         const ref = sqlOf(resolve(state.tables, col));
         assertOperator(op);
-        return makeBuilder<J, A>({
+        return makeBuilder<J, A, E>({
           ...state,
           conditions: [...state.conditions, { ref, op, value: snapshotValue(value) }],
-        });
+        }, makeExecute);
       },
       groupBy(...refs) {
         const added = refs.map((ref) => sqlOf(resolve(state.tables, ref)));
-        return makeBuilder<J, A>({ ...state, groups: [...state.groups, ...added] });
+        return makeBuilder<J, A, E>({ ...state, groups: [...state.groups, ...added] }, makeExecute);
       },
       orderBy(col, dir = "asc") {
         const sql = aliasesOf(state).includes(col)
@@ -274,22 +299,22 @@ export function select<
         if (dir !== "asc" && dir !== "desc") {
           throw new QueryError("Direction de tri non autorisée");
         }
-        return makeBuilder<J, A>({ ...state, orders: [...state.orders, { sql, dir }] });
+        return makeBuilder<J, A, E>({ ...state, orders: [...state.orders, { sql, dir }] }, makeExecute);
       },
       limit(n) {
         if (!Number.isSafeInteger(n) || n < 0) throw new QueryError("limit invalide");
-        return makeBuilder<J, A>({ ...state, limit: n });
+        return makeBuilder<J, A, E>({ ...state, limit: n }, makeExecute);
       },
       offset(n) {
         if (!Number.isSafeInteger(n) || n < 0) throw new QueryError("offset invalide");
-        return makeBuilder<J, A>({ ...state, offset: n });
+        return makeBuilder<J, A, E>({ ...state, offset: n }, makeExecute);
       },
       withTotal() {
         assertAlias(state, "total");
-        return makeBuilder<J, A | "total">({ ...state, total: true });
+        return makeBuilder<J, A | "total", E>({ ...state, total: true }, makeExecute);
       },
       toSQL,
-      execute: executeWith(toSQL),
+      execute: makeExecute(toSQL),
     });
   };
 
@@ -299,7 +324,7 @@ export function select<
     bare: true,
   }));
 
-  return makeBuilder<never, never>({
+  return makeBuilder<never, never, Execute | BoundExecute>({
     tables: [t],
     choices: Object.freeze(choices),
     joins: [],
@@ -310,5 +335,5 @@ export function select<
     total: false,
     limit: undefined,
     offset: undefined,
-  });
+  }, executeFor);
 }

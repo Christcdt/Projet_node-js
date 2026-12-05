@@ -1,3 +1,5 @@
+import { createDb } from "./db.ts";
+import type { Db } from "./db.ts";
 import type { Executor } from "./connection.ts";
 import { QueryError } from "./table.ts";
 
@@ -30,14 +32,14 @@ const control = async (client: TxClient, command: "BEGIN" | "COMMIT"): Promise<v
 
 export async function transaction<T>(
   pool: TxPool,
-  work: (tx: Executor) => Promise<T>
+  work: (tx: Db) => Promise<T>
 ): Promise<T> {
   const client = await pool.connect();
   let broken = false;
   let result: T;
   try {
     await control(client, "BEGIN");
-    result = await work(executorOf(client));
+    result = await work(createDb(executorOf(client)));
     await control(client, "COMMIT");
   } catch (error: unknown) {
     try {
