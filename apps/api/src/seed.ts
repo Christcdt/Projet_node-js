@@ -1,9 +1,8 @@
 import { randomBytes, scrypt } from "node:crypto";
-import { promisify } from "node:util";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { insertInto, postgres, select, table } from "@carnet/framework";
-import type { Executor } from "@carnet/framework";
+import type { Executor, TableDef } from "@carnet/framework";
 
 const users = table("users", [
   "id", "email", "password_hash", "display_name", "role", "avatar_path", "created_at", "updated_at",
@@ -19,7 +18,6 @@ const comments = table("comments", [
   "id", "journey_id", "author_id", "content", "created_at", "deleted_at",
 ] as const);
 
-const scryptAsync = promisify(scrypt);
 const PASSWORD_HASH_BYTES = 64;
 const PASSWORD_SALT_BYTES = 16;
 const PASSWORD_SCRYPT_COST = 16_384;
@@ -41,18 +39,23 @@ function requiredPassword(environment: NodeJS.ProcessEnv, name: string): string 
 
 async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(PASSWORD_SALT_BYTES);
-  const key = await scryptAsync(password, salt, PASSWORD_HASH_BYTES, {
-    N: PASSWORD_SCRYPT_COST,
-    r: 8,
-    p: 1,
+  const key = await new Promise<Buffer>((resolveKey, reject) => {
+    scrypt(password, salt, PASSWORD_HASH_BYTES, {
+      N: PASSWORD_SCRYPT_COST,
+      r: 8,
+      p: 1,
+    }, (error, derivedKey) => {
+      if (error !== null) reject(error);
+      else resolveKey(derivedKey);
+    });
   }) as Buffer;
   return `scrypt$${PASSWORD_SCRYPT_COST}$8$1$${salt.toString("base64url")}$${key.toString("base64url")}`;
 }
 
-async function insertId(
+async function insertId<Name extends string, Cols extends readonly ["id", ...string[]]>(
   executor: Executor,
-  target: typeof users | typeof journeys,
-  values: Readonly<Record<string, unknown>>,
+  target: TableDef<Name, Cols>,
+  values: Readonly<Partial<Record<Cols[number], unknown>>>,
 ): Promise<number> {
   const result = await insertInto(target).values(values).returning("id").execute(executor);
   const row = result.rows[0];
