@@ -76,3 +76,6 @@ export { ValidationError } from "./validation/errors.ts";
 export * as v from "./validation/index.ts";
 export { deleteFrom, increment, insertInto, update } from "./query/write.ts";
 export type { DeleteBuilder, InsertBuilder, UpdateBuilder } from "./query/write.ts";
+export * from "./auth/token.ts";
+export * from "./auth/password.ts";
+
