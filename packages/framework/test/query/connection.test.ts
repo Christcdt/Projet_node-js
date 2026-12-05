@@ -99,6 +99,13 @@ describe("QB-01 : Connexion", () => {
     expect(() => db.executor()).toThrowError(/Base non connectée/);
   });
 
+  test("un builder lié lève une erreur si la base n'est pas connectée", async () => {
+    const db = postgres();
+    await expect(
+      db.from(journeys).select("id").execute(object({ id: int() }))
+    ).rejects.toThrowError(/Base non connectée/);
+  });
+
   test("executor() exécute une requête avec succès", async () => {
     const db = postgres();
     await db.connect("postgres://localhost:5432/test");
