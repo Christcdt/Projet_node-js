@@ -1,5 +1,7 @@
 import {
+  deleteFrom,
   select,
+  update,
   type Executor,
   type Schema,
   v,
@@ -157,4 +159,167 @@ export const listJourneys = async (
     })),
     total: first === undefined ? 0 : first.total,
   };
+};
+
+// ─── JRN-04 : consultation d'un carnet ──────────────────────────────────────
+
+const journeyDetailRow: Schema<JourneyDetail> = v.object({
+  id: v.int({ coerce: true }),
+  author_id: v.int({ coerce: true }),
+  title: v.string(),
+  summary: v.string(),
+  cover_path: v.nullable(v.string()),
+  visibility: v.string(),
+  created_at: v.date(),
+  updated_at: v.date(),
+  author: v.string(),
+});
+
+export type JourneyDetail = Readonly<{
+  id: number;
+  author_id: number;
+  title: string;
+  summary: string;
+  cover_path: string | null;
+  visibility: string;
+  created_at: Date;
+  updated_at: Date;
+  author: string;
+}>;
+
+const stepRow: Schema<JourneyStep> = v.object({
+  id: v.int({ coerce: true }),
+  title: v.string(),
+  description: v.string(),
+  photo_path: v.nullable(v.string()),
+  position: v.int({ coerce: true }),
+  happened_on: v.date(),
+});
+
+export type JourneyStep = Readonly<{
+  id: number;
+  title: string;
+  description: string;
+  photo_path: string | null;
+  position: number;
+  happened_on: Date;
+}>;
+
+const commentRow: Schema<JourneyComment> = v.object({
+  id: v.int({ coerce: true }),
+  content: v.string(),
+  created_at: v.date(),
+  author: v.string(),
+});
+
+export type JourneyComment = Readonly<{
+  id: number;
+  content: string;
+  created_at: Date;
+  author: string;
+}>;
+
+// Règle de visibilité partagée : public, ou privé dont je suis l'auteur.
+export const canSee = (
+  journey: Readonly<{ author_id: number; visibility: string }>,
+  userId: number | undefined,
+): boolean => journey.visibility === "public" || journey.author_id === userId;
+
+export const getJourney = async (
+  executor: Executor,
+  id: number,
+): Promise<JourneyDetail | undefined> => {
+  const { rows } = await select(journeys, [
+    "id",
+    "author_id",
+    "title",
+    "summary",
+    "cover_path",
+    "visibility",
+    "created_at",
+    "updated_at",
+  ])
+    .innerJoin(users, "author_id", "users.id")
+    .selectAs("users.display_name", "author")
+    .where("id", "=", id)
+    .execute(executor);
+  const row = rows[0];
+  return row === undefined ? undefined : journeyDetailRow.parse(row);
+};
+
+export const listSteps = async (
+  executor: Executor,
+  journeyId: number,
+): Promise<readonly JourneyStep[]> => {
+  const { rows } = await select(steps, [
+    "id",
+    "title",
+    "description",
+    "photo_path",
+    "position",
+    "happened_on",
+  ])
+    .where("journey_id", "=", journeyId)
+    .orderBy("position", "asc")
+    .execute(executor);
+  return rows.map((row) => stepRow.parse(row));
+};
+
+const countRow = v.object({ comment_count: v.int({ coerce: true }) });
+
+export const countComments = async (
+  executor: Executor,
+  journeyId: number,
+): Promise<number> => {
+  const { rows } = await select(comments, ["id"])
+    .count("id", "comment_count")
+    .where("journey_id", "=", journeyId)
+    .where("deleted_at", "is null")
+    .execute(executor);
+  const first = rows[0];
+  return first === undefined ? 0 : countRow.parse(first).comment_count;
+};
+
+const COMMENT_PAGE_SIZE = 20;
+
+export const listComments = async (
+  executor: Executor,
+  journeyId: number,
+): Promise<readonly JourneyComment[]> => {
+  const { rows } = await select(comments, ["id", "content", "created_at"])
+    .innerJoin(users, "author_id", "users.id")
+    .selectAs("users.display_name", "author")
+    .where("journey_id", "=", journeyId)
+    .where("deleted_at", "is null")
+    .orderBy("created_at", "asc")
+    .limit(COMMENT_PAGE_SIZE)
+    .execute(executor);
+  return rows.map((row) => commentRow.parse(row));
+};
+
+// ─── JRN-05 : mise à jour et suppression par la propriétaire ────────────────
+
+export type JourneyPatch = Readonly<{
+  title?: string;
+  summary?: string;
+  visibility?: "public" | "private";
+  cover_path?: string;
+}>;
+
+export const updateJourney = async (
+  executor: Executor,
+  id: number,
+  patch: JourneyPatch,
+): Promise<void> => {
+  await update(journeys)
+    .set({ ...patch, updated_at: new Date() })
+    .where("id", "=", id)
+    .execute(executor);
+};
+
+export const deleteJourney = async (
+  executor: Executor,
+  id: number,
+): Promise<void> => {
+  await deleteFrom(journeys).where("id", "=", id).execute(executor);
 };

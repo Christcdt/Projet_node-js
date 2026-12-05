@@ -86,3 +86,11 @@ Le budget prévisionnel TTC est donc de `4,57 € × nombre de mois facturés + 
 6. Tester le redémarrage complet : noter un carnet et un téléversement existants, lancer `sudo reboot`, puis vérifier à nouveau `/health` en HTTPS et la présence de ces données. Elles doivent rester disponibles sans commande manuelle de redémarrage des services. Docker redémarre les trois services grâce à `restart: unless-stopped`.
 
 À compléter après provisionnement : fournisseur et référence du VPS, domaine retenu, IP publique, date d'achat, date d'échéance après la soutenance, coût réellement payé et date du rappel de renouvellement. Le redémarrage et la conservation des données restent à vérifier sur le serveur réel.
+
+## Règles métier
+
+### Visibilité des carnets (JRN-04, JRN-05)
+
+- Un carnet **privé d'une autre personne** répond **404** sur tous ses endpoints (`GET`, `PATCH`, `DELETE`), comme un carnet inexistant : l'API ne fuite jamais l'existence d'un carnet privé.
+- Un carnet **visible mais dont je ne suis pas l'autrice** répond **403** sur `PATCH` et `DELETE` (modification/suppression réservées à la propriétaire).
+- La propriétaire obtient **204** après une mise à jour ou une suppression réussie.

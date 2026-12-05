@@ -1,5 +1,36 @@
 # Thomas
 
+## Travail réalisé le 5 décembre 2026 — 4.5
+
+Sur la branche `4.5/consultation-et-droits-proprietaire` (chaînée sur 4.3), j'ai livré la consultation d'un carnet et les droits de la propriétaire (JRN-04, JRN-05) :
+
+- `journeys/repo.ts` : `getJourney` (jointure auteur), `listSteps` (étapes triées par position), `listComments` (commentaires non supprimés, 20 premiers, ordre chronologique), `countComments`, `updateJourney` (set partiel + updated_at), `deleteJourney` et la règle partagée `canSee` (public, ou privé dont je suis l'auteur).
+- `journeys/present.ts` : `detailV1` (carnet, auteur, étapes, commentCount) et `detailV2` (ajoute updatedAt et les 20 premiers commentaires avec leur auteur).
+- `routes/journeys.ts` : `GET /v1/journeys/{journeyId}` et `GET /v2/journeys/{journeyId}` sous `optionalAuth`. Un carnet inexistant ou privé d'une autre personne répond 404 — l'API ne fuite jamais l'existence d'un privé. `journeyId` non numérique répond 404 aussi.
+- `PATCH` et `DELETE /v1/journeys/{journeyId}` sous `auth()` : invisible → 404, visible mais pas autrice → 403, autrice → 204. Le PATCH valide le corps par schéma (title, summary, visibility, cover_path) et met à jour updated_at.
+- La règle 404/403 est documentée dans le README (section « Visibilité des carnets »), comme exigé par JRN-05.
+
+Les tests couvrent `canSee` dans les trois cas, le SQL des requêtes de détail (jointure auteur, tri position, filtre deleted_at, LIMIT 20), le UPDATE/DELETE généré, et les deux formes de présentation. `npm run typecheck` et `npm test` passent avec une couverture à 100 %.
+
+## Travail réalisé le 5 décembre 2026 — 4.3
+
+Sur la branche `4.3/liste-des-carnets-v1-et-v2`, j'ai livré la liste des carnets en v1 et v2 (JRN-01, JRN-02), alignée sur le schéma réel des migrations APP-01 :
+
+- `apps/api/src/db/tables.ts` : définitions `TableDef` des tables métier (users, journeys, journey_tags, steps, comments) avec les colonnes réelles : `display_name`, `cover_path`, `comments.content`, et la colonne `search` tsvector générée.
+- `apps/api/src/journeys/repo.ts` : `listJourneys(executor, filters, userId)` — jointure auteur, `COUNT(DISTINCT)` des étapes et des commentaires non supprimés (`comments.id IS NULL OR comments.deleted_at IS NULL`), `COUNT(*) OVER()` pour le total, recherche plein texte via `search @@ plainto_tsquery('french', …)`, tri `created|steps|comments`, pagination `LIMIT`/`OFFSET`. Une seconde requête rattache les tags de la page.
+- Visibilité : anonyme → `visibility = 'public'` ; connecté → `visibility = 'public' OR author_id = moi`. Les routes passent par `optionalAuth` pour peupler `ctx.user`.
+- `apps/api/src/journeys/present.ts` : `toV1` (forme réduite figée : id, title, summary, createdAt, stepCount) et `toV2` (ajoute author, coverUrl, tags, commentCount, updatedAt). Requêtes partagées, présentation séparée.
+- `apps/api/src/routes/journeys.ts` : `GET /v1/journeys` et `GET /v2/journeys` (groupe `version: 2, as: "v2."`), paramètres validés par schéma avec défauts, `size` ramené à 50 sans erreur, réponse `{ data, meta: { page, size, total } }`.
+- `apps/api/src/kernel.ts` expose `database` pour que les routes obtiennent l'`Executor`.
+
+**Extensions du framework nécessaires au ticket** (un manque se corrige dans le framework, avec son test) :
+
+- `SelectBuilder.orWhere(col, op, value)` : la condition est groupée entre parenthèses avec la précédente (`(a OR b)`), les `where` suivants restent en `AND`. Un `orWhere` sans condition précédente lève une `QueryError`.
+- `v.nullable(inner)` : accepte `null` — requis pour `cover_path` NULL en base.
+- `index.ts` exporte les types `Schema`, `Infer`, `Issue`, `Result` ; `middlewares.ts` exporte `auth`, `optionalAuth`, `role`.
+
+Les tests couvrent le SQL généré pour chaque cas de visibilité, le groupement OR/AND, les filtres et la pagination, le total et les tags, et un test qui fige les clés de la forme v1. `npm run typecheck` et `npm test` passent avec une couverture à 100 %.
+
 ## Travail réalisé le 4 décembre 2026 — 3.6
 
 Sur la branche `3.6/televersement-et-service-de-fichiers`, réappliquée sur le `main` à jour :
