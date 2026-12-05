@@ -98,3 +98,13 @@ J’ai ajouté la limitation de débit en fenêtre glissante :
 - `packages/framework/test/middleware/rate-limit.test.ts` vérifie les réponses 429 et `Retry-After`, la reprise après expiration, l’isolation par IP, `skip`, la confiance proxy, l’annulation des minuteries et l’arrêt du kernel.
 
 `npm run typecheck` passe. `npm test` passe avec 186 tests et 100 % de couverture.
+
+## Travail réalisé le 5 décembre 2026 — PR4.1
+
+J’ai ajouté le schéma métier et les données de démonstration de l’API :
+
+- Les migrations créent `users`, `journeys`, `journey_tags`, `steps` et `comments`, avec des identifiants `integer`, les clés étrangères et les index. `comments.deleted_at` permet la suppression logique ; la contrainte d’unicité des positions d’étapes est différée jusqu’à la fin de la transaction.
+- `apps/api/src/seed.ts` utilise le Query Builder pour créer trois comptes dont un administrateur, des carnets publics et privés, des étapes, des tags et des commentaires. Les mots de passe viennent des variables `SEED_ADMIN_PASSWORD`, `SEED_USER_PASSWORD` et `SEED_SECOND_USER_PASSWORD` et sont stockés sous forme de hash scrypt.
+- Le seed applique les migrations et écrit ses données dans une transaction. Il s’arrête si les comptes de démonstration sont présents partiellement.
+
+`npm run typecheck` passe après correction des types du hash scrypt et de l’insertion des identifiants.
