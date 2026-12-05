@@ -1,3 +1,6 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, test, vi, beforeEach } from "vitest";
 import { postgres } from "../../src/query/connection.js";
 import { QueryError, table } from "../../src/query/table.js";
@@ -199,6 +202,29 @@ describe("QB-01 : Connexion", () => {
 
     // Le client est libéré (avec destroy=true en cas d'erreur, selon transaction.ts)
     expect(mockRelease).toHaveBeenCalledTimes(1);
+  });
+
+  test("migrate() utilise les requêtes du pool et une transaction dédiée", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "carnet-connection-migrations-"));
+    await writeFile(join(directory, "0001-first.sql"), "SELECT 'first'");
+    const db = postgres();
+
+    try {
+      await db.connect("postgres://localhost:5432/test");
+      await expect(db.migrate(directory)).resolves.toEqual(["0001-first.sql"]);
+      expect(mockQuery.mock.calls.map(([sql]) => sql)).toContain(
+        "CREATE TABLE IF NOT EXISTS schema_migrations (\n      name text PRIMARY KEY,\n      applied_at timestamptz NOT NULL DEFAULT now()\n    )",
+      );
+      expect(mockClientQuery.mock.calls.map(([sql]) => sql)).toEqual([
+        "BEGIN",
+        "SELECT 'first'",
+        "INSERT INTO schema_migrations (name) VALUES ($1)",
+        "COMMIT",
+      ]);
+    } finally {
+      await db.close();
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 
   test("close() ferme le pool", async () => {

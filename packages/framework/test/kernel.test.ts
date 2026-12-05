@@ -10,6 +10,7 @@ import { Route } from "../src/routing/route.ts";
 import { json } from "../src/http/responses.ts";
 import { errors } from "../src/middleware/errors.ts";
 import { cors } from "../src/middleware/cors.ts";
+import { securityHeaders } from "../src/middleware/security-headers.ts";
 import type { FrameworkConfig, HttpResponse } from "../src/http/types.ts";
 import type { Middleware } from "../src/middleware/compose.ts";
 import { inject } from "./helpers/inject.ts";
@@ -94,12 +95,15 @@ test("boot connects the database, serves real HTTP on port 0, stop is graceful",
   const kernel = createKernel({
     config: config(),
     middleware: [errors()],
+    migrations: "/migrations",
     database: {
       connect: () => void events.push("db:connect"),
+      migrate: () => void events.push("db:migrate"),
       close: () => void events.push("db:close"),
     },
     disposables: [{ dispose: () => void events.push("dispose") }],
     createServer: (dispatch) => {
+      events.push("server:create");
       server = nodeServer(dispatch);
       return server;
     },
@@ -107,7 +111,7 @@ test("boot connects the database, serves real HTTP on port 0, stop is graceful",
   running = kernel;
 
   await kernel.boot();
-  expect(events).toEqual(["db:connect"]);
+  expect(events).toEqual(["db:connect", "db:migrate", "server:create"]);
   const address = server?.address();
   const port = typeof address === "object" && address ? address.port : 0;
   expect(port).toBeGreaterThan(0);
@@ -122,8 +126,18 @@ test("boot connects the database, serves real HTTP on port 0, stop is graceful",
   expect(JSON.parse(body)).toEqual({ ok: true });
 
   await kernel.stop(50);
-  expect(events).toEqual(["db:connect", "db:close", "dispose"]);
+  expect(events).toEqual(["db:connect", "db:migrate", "server:create", "db:close", "dispose"]);
   await kernel.stop();
+});
+
+test("boot refuse d'écouter si les migrations sont configurées sans base compatible", async () => {
+  const kernel = createKernel({
+    config: config(),
+    migrations: "/migrations",
+    database: { connect: () => undefined, close: () => undefined },
+  });
+
+  await expect(kernel.boot()).rejects.toThrow("Les migrations sont configurées");
 });
 
 test("stop forces pending connections after the timeout", async () => {
@@ -262,4 +276,45 @@ test("CORS ajoute ses en-têtes aux réponses d’erreur pour une origine autori
   expect(methodNotAllowed.status).toBe(405);
   expect(internalError.status).toBe(500);
   expect(JSON.parse(internalError.text).error.code).toBe("INTERNAL_ERROR");
+});
+
+test("les en-têtes de sécurité sont présents sur les réponses 200, 404 et 500", async () => {
+  Route.get("/ok", () => ({
+    ...json({ ok: true }),
+    headers: { "x-frame-options": "SAMEORIGIN", "x-controller": "kept" },
+  }));
+  Route.get("/explode", () => {
+    throw new Error("Échec contrôleur");
+  });
+
+  const configWithSecurityHeaders = {
+    ...config(),
+    securityHeaders: {
+      "X-Content-Type-Options": "nosniff",
+      "X-Frame-Options": "DENY",
+      "Referrer-Policy": "no-referrer",
+      "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+      "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+    },
+  };
+  const kernel = createKernel({
+    config: configWithSecurityHeaders,
+    middleware: [securityHeaders(), errors(() => {})],
+  });
+
+  const success = await inject(kernel, { url: "/v1/ok" });
+  const notFound = await inject(kernel, { url: "/v1/missing" });
+  const internalError = await inject(kernel, { url: "/v1/explode" });
+
+  expect([success.status, notFound.status, internalError.status]).toEqual([200, 404, 500]);
+  for (const response of [success, notFound, internalError]) {
+    expect(response.headers["X-Content-Type-Options"]).toBe("nosniff");
+    expect(response.headers["Referrer-Policy"]).toBe("no-referrer");
+    expect(response.headers["Content-Security-Policy"])
+      .toBe("default-src 'none'; frame-ancestors 'none'");
+    expect(response.headers["Strict-Transport-Security"])
+      .toBe("max-age=31536000; includeSubDomains");
+  }
+  expect(success.headers["x-frame-options"]).toBe("SAMEORIGIN");
+  expect(success.headers["x-controller"]).toBe("kept");
 });

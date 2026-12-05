@@ -28,6 +28,7 @@ export type RawRequest = Readonly<{
 
 export type KernelDatabase = Readonly<{
   connect(url: string): unknown | Promise<unknown>;
+  migrate?(directory: string): unknown | Promise<unknown>;
   close(): unknown | Promise<unknown>;
 }>;
 
@@ -36,6 +37,7 @@ export type KernelOptions = Readonly<{
   middleware?: readonly Middleware[];
   metrics?: Metrics;
   database?: KernelDatabase;
+  migrations?: string;
   disposables?: readonly Readonly<{ dispose(): void }>[];
   createServer?: (dispatch: Dispatch) => Server;
 }>;
@@ -157,6 +159,12 @@ export function createKernel(options: KernelOptions): Kernel {
     const factory = options.createServer ?? nodeServer;
     table();
     await options.database?.connect(options.config.database.url);
+    if (options.migrations !== undefined) {
+      if (!options.database?.migrate) {
+        throw new Error("Les migrations sont configurées mais la base ne les prend pas en charge");
+      }
+      await options.database.migrate(options.migrations);
+    }
     const s = factory(handle);
     server = s;
     await new Promise<void>((resolveListen, rejectListen) => {

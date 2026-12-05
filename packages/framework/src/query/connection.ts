@@ -3,6 +3,7 @@ import { QueryError } from "./table.ts";
 import { transaction } from "./transaction.ts";
 import { createDb } from "./db.ts";
 import type { Db } from "./db.ts";
+import { migrate as applyMigrations } from "./migrate.ts";
 
 export type Executor = Readonly<{
   query(text: string, values: readonly unknown[]): Promise<{ rows: unknown[] }>;
@@ -40,6 +41,28 @@ export function postgres() {
   };
   const database = createDb(queryExecutor);
 
+  const transactionOnPool = async <T>(work: (tx: Db) => Promise<T>): Promise<T> => {
+    if (!pool) throw new QueryError("Base non connectée : appeler kernel.boot()");
+    const p = pool;
+    return transaction(
+      {
+        async connect() {
+          const client = await p.connect();
+          return {
+            query: (text: string, values: readonly unknown[]) => client.query(text, [...values]),
+            release: (destroy?: boolean) => client.release(destroy),
+          };
+        },
+      },
+      work
+    );
+  };
+
+  const migrationDb = {
+    query: (text: string, values: readonly unknown[]) => database.query(text, values),
+    transaction: transactionOnPool,
+  };
+
   return {
     ...database,
     async connect(url: string): Promise<void> {
@@ -72,21 +95,10 @@ export function postgres() {
     },
     
     // Une transaction sur un client dédié du pool : BEGIN, travail, COMMIT, ou ROLLBACK.
-    async transaction<T>(work: (tx: Db) => Promise<T>): Promise<T> {
-      if (!pool) throw new QueryError("Base non connectée : appeler kernel.boot()");
-      const p = pool;
-      return transaction(
-        {
-          async connect() {
-            const client = await p.connect();
-            return {
-              query: (text: string, values: readonly unknown[]) => client.query(text, [...values]),
-              release: (destroy?: boolean) => client.release(destroy),
-            };
-          },
-        },
-        work
-      );
+    transaction: transactionOnPool,
+
+    migrate(directory: string): Promise<readonly string[]> {
+      return applyMigrations(migrationDb, directory);
     },
 
     async close(): Promise<void> {
