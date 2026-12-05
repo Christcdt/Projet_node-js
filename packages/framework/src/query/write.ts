@@ -7,8 +7,6 @@ import type { Operator, TableDef } from "./table.ts";
 type Sql = { text: string; values: readonly unknown[] };
 type Assignments<Cols extends readonly string[]> = Readonly<Partial<Record<Cols[number], unknown>>>;
 
-// Expression typée pour les mises à jour relatives : "position" = "position" + $n.
-// Pas de SQL brut : la colonne est vérifiée par set(), le nombre est lié comme une valeur.
 export class Increment {
   readonly column: string;
   readonly amount: number;
@@ -190,7 +188,6 @@ export function deleteFrom<Name extends string, Cols extends readonly string[]>(
 
   const make = (state: State): DeleteBuilder<Name, Cols> => {
     const toSQL = (): Sql => {
-      // Garde-fou : jamais de suppression de toute la table par accident.
       if (state.conditions.length === 0) throw new QueryError("DELETE sans WHERE refusé");
       const values: unknown[] = [];
       const text =
