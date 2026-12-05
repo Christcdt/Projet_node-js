@@ -30,6 +30,11 @@ export const optional = <T>(inner: Schema<T>): Schema<T | undefined> =>
     input === undefined ? { ok: true, value: undefined } : inner.run(input, path),
   );
 
+export const nullable = <T>(inner: Schema<T>): Schema<T | null> =>
+  schema<T | null>((input, path) =>
+    input === null ? { ok: true, value: null } : inner.run(input, path),
+  );
+
 export const withDefault = <T>(inner: Schema<T>, fallback: T): Schema<T> =>
   schema<T>((input, path) =>
     input === undefined ? { ok: true, value: structuredClone(fallback) } : inner.run(input, path),

@@ -10,9 +10,11 @@ import {
 } from "@carnet/framework/middlewares";
 import config from "./config.ts";
 
+export const database = postgres();
+
 export const kernel = createKernel({
   config,
-  database: postgres(),
+  database,
   middleware: [
     securityHeaders(), // Ajoute aussi les en-têtes aux réponses d’erreur.
     cors(), // Permet au navigateur de lire les erreurs pour une origine autorisée.

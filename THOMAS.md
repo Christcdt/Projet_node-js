@@ -1,5 +1,26 @@
 # Thomas
 
+## Travail réalisé le 5 décembre 2026 — 4.3
+
+Sur la branche `4.3/liste-des-carnets-v1-et-v2`, j'ai livré la liste des carnets en v1 et v2 (JRN-01, JRN-02) :
+
+- `apps/api/src/db/tables.ts` : définitions `TableDef` des tables métier (users, journeys, journey_tags, steps, comments) attendues par les migrations APP-01.
+- `apps/api/src/journeys/repo.ts` : `listJourneys(executor, filters, userId)` construit une seule requête partagée par les deux versions — jointure auteur, `COUNT(DISTINCT)` des étapes et des commentaires non supprimés (`comments.id IS NULL OR comments.deleted_at IS NULL`, la suppression est logique), `COUNT(*) OVER()` pour le total, filtres auteur/visibilité/recherche, tri `created|steps|comments`, pagination `LIMIT`/`OFFSET`. Une seconde requête rattache les tags des carnets de la page.
+- Visibilité : anonyme → `visibility = 'public'` ; connecté → `visibility = 'public' OR author_id = moi` (un carnet privé n'est visible que par son autrice). Le filtre `visibility=private` d'un anonyme retourne naturellement une liste vide.
+- `apps/api/src/journeys/present.ts` : `toV1` (forme réduite figée : id, title, summary, createdAt, stepCount) et `toV2` (ajoute author, coverUrl, tags, commentCount, updatedAt). Requêtes partagées, présentation séparée.
+- `apps/api/src/routes/journeys.ts` : `GET /v1/journeys` et `GET /v2/journeys` (groupe `version: 2, as: "v2."`), paramètres validés par schéma `v.object` avec défauts, `size` ramené à 50 sans erreur, réponse `{ data, meta: { page, size, total } }`.
+- `apps/api/src/kernel.ts` expose désormais `database` pour que les routes obtiennent l'`Executor` sans se connecter avant `boot()`.
+
+**Extensions du framework nécessaires au ticket** (la règle « un manque se corrige dans le framework, avec son test ») :
+
+- `SelectBuilder.orWhere(col, op, value)` dans `query/select.ts` + `query/conditions.ts` : la condition est groupée entre parenthèses avec la précédente (`(a OR b)`), les `where` suivants restent en `AND`. Un `orWhere` sans condition précédente lève une `QueryError`.
+- `v.nullable(inner)` dans `validation/composites.ts` : accepte `null`, délègue le reste au schéma interne — requis pour `cover_url` NULL en base.
+- `index.ts` exporte les types `Schema`, `Infer`, `Issue`, `Result`.
+
+Les tests (`test/journeys.test.ts`, `test/query/orwhere.test.ts`, `test/composites.test.ts`) couvrent : le SQL généré pour chaque cas de visibilité, le groupement OR/AND, les filtres et la pagination, le total et les tags, et un test qui fige les clés de la forme v1. `npm run typecheck` et `npm test` passent avec une couverture à 100 %.
+
+**Limite assumée** : les routes déclarent le schéma attendu par APP-01 (migrations non encore livrées) ; la liste fonctionne dès que la base existe.
+
 ## Travail réalisé le 4 décembre 2026 — 3.6
 
 Sur la branche `3.6/televersement-et-service-de-fichiers`, réappliquée sur le `main` à jour :

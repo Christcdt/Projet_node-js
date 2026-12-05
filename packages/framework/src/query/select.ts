@@ -54,6 +54,7 @@ export type SelectBuilder<
     alias: A
   ): SelectBuilder<Name, Cols, Selected, Joined, Aliases | A>;
   where(col: Ref<Name, Cols, Joined>, op: Operator, value?: unknown): SelectBuilder<Name, Cols, Selected, Joined, Aliases>;
+  orWhere(col: Ref<Name, Cols, Joined>, op: Operator, value?: unknown): SelectBuilder<Name, Cols, Selected, Joined, Aliases>;
   groupBy(...columns: readonly Ref<Name, Cols, Joined>[]): SelectBuilder<Name, Cols, Selected, Joined, Aliases>;
   orderBy(
     col: Ref<Name, Cols, Joined> | Aliases,
@@ -260,6 +261,17 @@ export function select<
         return makeBuilder<J, A>({
           ...state,
           conditions: [...state.conditions, { ref, op, value: snapshotValue(value) }],
+        });
+      },
+      orWhere(col, op, value) {
+        const ref = sqlOf(resolve(state.tables, col));
+        assertOperator(op);
+        return makeBuilder<J, A>({
+          ...state,
+          conditions: [
+            ...state.conditions,
+            { ref, op, value: snapshotValue(value), or: true },
+          ],
         });
       },
       groupBy(...refs) {
