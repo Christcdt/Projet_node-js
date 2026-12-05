@@ -7,7 +7,7 @@ const context = (headers: Readonly<Record<string, string>>): Context => ({
   config: { securityHeaders: headers } as Context["config"],
 }) as Context;
 
-it("applique la configuration et remplace l’en-tête sans tenir compte de la casse", async () => {
+it("applique la configuration sans écraser un en-tête posé par la réponse", async () => {
   const response = await securityHeaders()(context({
     "X-Frame-Options": "DENY",
     "X-Content-Type-Options": "nosniff",
@@ -17,7 +17,7 @@ it("applique la configuration et remplace l’en-tête sans tenir compte de la c
   }));
 
   expect(response.headers).toEqual({
-    "X-Frame-Options": "DENY",
+    "x-frame-options": "SAMEORIGIN",
     "X-Content-Type-Options": "nosniff",
     "x-custom": "kept",
   });

@@ -1,4 +1,5 @@
 import { createKernel, postgres } from "@carnet/framework";
+import { fileURLToPath } from "node:url";
 import {
   body,
   compression,
@@ -13,6 +14,7 @@ import config from "./config.ts";
 export const kernel = createKernel({
   config,
   database: postgres(),
+  migrations: fileURLToPath(new URL("../migrations", import.meta.url)),
   middleware: [
     securityHeaders(), // Ajoute aussi les en-têtes aux réponses d’erreur.
     cors(), // Permet au navigateur de lire les erreurs pour une origine autorisée.

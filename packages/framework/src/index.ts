@@ -46,6 +46,8 @@ export type { FrameworkConfig } from "./config/types.ts";
 export { ConfigError, defineConfig, validateConfig } from "./config/validate.ts";
 export { queryParams } from "./http/query.ts";
 export { postgres } from "./query/connection.ts";
+export { migrate } from "./query/migrate.ts";
+export type { MigrationDatabase } from "./query/migrate.ts";
 export type { Executor } from "./query/connection.ts";
 export type { Db } from "./query/db.ts";
 export { QueryError, table } from "./query/table.ts";
