@@ -1,4 +1,5 @@
 import {
+  created,
   HttpError,
   json,
   noContent,
@@ -11,6 +12,7 @@ import { database } from "../kernel.ts";
 import {
   canSee,
   countComments,
+  createJourney,
   deleteJourney,
   getJourney,
   listComments,
@@ -139,4 +141,43 @@ Route.group({ middleware: [auth()] }, () => {
     await deleteJourney(database.executor(), journey.id);
     return noContent();
   }).name("journeys.destroy");
+});
+
+// ─── JRN-03 : création d'un carnet avec couverture ──────────────────────────
+
+const createSchema = v.object({
+  title: v.string({ min: 1, max: 200 }),
+  summary: v.withDefault(v.string({ max: 2000 }), ""),
+  visibility: v.withDefault(v.oneOf(["public", "private"] as const), "private"),
+  tags: v.withDefault(v.string(), ""),
+});
+
+const tagsOf = (raw: string): readonly string[] =>
+  raw
+    .split(",")
+    .map((tag) => tag.trim())
+    .filter((tag) => tag.length > 0);
+
+Route.group({ middleware: [auth()] }, () => {
+  Route.post("/journeys", async (ctx) => {
+    // Le schéma ne conserve que les champs déclarés : un authorId envoyé
+    // dans le corps disparaît ici ; l'auteur vient de ctx.user.id.
+    const fields = createSchema.parse(ctx.body);
+    const cover = ctx.files["cover"];
+    const userId = ctx.user?.id;
+    if (userId === undefined) {
+      throw new HttpError(401, "UNAUTHENTICATED", "Authentification requise");
+    }
+    const id = await database.transaction((tx) =>
+      createJourney(tx, userId, {
+        title: fields.title,
+        summary: fields.summary,
+        visibility: fields.visibility,
+        tags: tagsOf(fields.tags),
+        ...(cover === undefined ? {} : { cover_path: cover.name }),
+      }),
+    );
+    return created({ id }, ctx.url("journeys.show", { journeyId: id }));
+  }, { upload: { field: "cover" } })
+    .name("journeys.create");
 });

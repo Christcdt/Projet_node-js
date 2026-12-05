@@ -237,3 +237,50 @@ describe("présentation du détail", () => {
     expect("updatedAt" in d).toBe(true);
   });
 });
+
+// ─── JRN-03 : création avec couverture ──────────────────────────────────────
+
+describe("createJourney", () => {
+  it("insère le carnet avec author_id du jeton, pas du corps", async () => {
+    const calls: { text: string; values: readonly unknown[] }[] = [];
+    const executor: Executor = {
+      async query(text: string, values: readonly unknown[]) {
+        calls.push({ text, values });
+        return calls.length === 1 ? { rows: [{ id: 42 }] } : { rows: [] };
+      },
+    };
+    const { createJourney } = await import("../../../apps/api/src/journeys/repo.ts");
+    const id = await createJourney(executor, 7, {
+      title: "Islande",
+      summary: "Road-trip",
+      visibility: "public",
+      cover_path: "u/cover.jpg",
+      tags: ["été", "nord"],
+    });
+    expect(id).toBe(42);
+    expect(calls[0]?.text).toContain(
+      'INSERT INTO "journeys" ("author_id", "title", "summary", "visibility", "cover_path")',
+    );
+    expect(calls[0]?.values[0]).toBe(7);
+    expect(calls[0]?.text).toContain('RETURNING "id"');
+    // Un tag = une ligne dans journey_tags, dans le même contexte.
+    expect(calls[1]?.text).toContain('INSERT INTO "journey_tags" ("journey_id", "tag")');
+    expect(calls[1]?.values).toEqual([42, "été"]);
+    expect(calls[2]?.values).toEqual([42, "nord"]);
+  });
+
+  it("omet cover_path quand aucune couverture n'est fournie", async () => {
+    const calls: string[] = [];
+    const executor: Executor = {
+      async query(text: string) {
+        calls.push(text);
+        return calls.length === 1 ? { rows: [{ id: 1 }] } : { rows: [] };
+      },
+    };
+    const { createJourney } = await import("../../../apps/api/src/journeys/repo.ts");
+    await createJourney(executor, 7, {
+      title: "t", summary: "", visibility: "private", tags: [],
+    });
+    expect(calls[0]).not.toContain("cover_path");
+  });
+});
