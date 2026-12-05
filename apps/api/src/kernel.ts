@@ -11,9 +11,11 @@ import {
 } from "@carnet/framework/middlewares";
 import config from "./config.ts";
 
+export const database = postgres();
+
 export const kernel = createKernel({
   config,
-  database: postgres(),
+  database,
   migrations: fileURLToPath(new URL("../migrations", import.meta.url)),
   middleware: [
     securityHeaders(), // Ajoute aussi les en-têtes aux réponses d’erreur.

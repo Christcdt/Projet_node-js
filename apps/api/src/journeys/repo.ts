@@ -1,0 +1,160 @@
+import {
+  select,
+  type Executor,
+  type Schema,
+  v,
+} from "@carnet/framework";
+import {
+  comments,
+  journeys,
+  journeyTags,
+  steps,
+  users,
+} from "../db/tables.ts";
+
+export type JourneySort = "created" | "steps" | "comments";
+
+export type JourneyFilters = Readonly<{
+  author?: string;
+  visibility?: "public" | "private";
+  q?: string;
+  sort: JourneySort;
+  page: number;
+  size: number;
+}>;
+
+const journeyRow: Schema<JourneyRow> = v.object({
+  id: v.int({ coerce: true }),
+  title: v.string(),
+  summary: v.string(),
+  created_at: v.date(),
+  updated_at: v.date(),
+  cover_path: v.nullable(v.string()),
+  author: v.string(),
+  step_count: v.int({ coerce: true }),
+  comment_count: v.int({ coerce: true }),
+  total: v.int({ coerce: true }),
+});
+
+export type JourneyRow = Readonly<{
+  id: number;
+  title: string;
+  summary: string;
+  created_at: Date;
+  updated_at: Date;
+  cover_path: string | null;
+  author: string;
+  step_count: number;
+  comment_count: number;
+  total: number;
+}>;
+
+const tagRow = v.object({
+  journey_id: v.int({ coerce: true }),
+  tag: v.string(),
+});
+
+export type ListedJourney = Omit<JourneyRow, "total"> &
+  Readonly<{ tags: readonly string[] }>;
+
+export type ListResult = Readonly<{
+  rows: readonly ListedJourney[];
+  total: number;
+}>;
+
+const ORDER: Record<JourneySort, "created_at" | "step_count" | "comment_count"> =
+  {
+    created: "created_at",
+    steps: "step_count",
+    comments: "comment_count",
+  };
+
+// Une seule requête de liste partagée par v1 et v2 ; seule la présentation
+// diffère (toV1 / toV2).
+export const listJourneys = async (
+  executor: Executor,
+  filters: JourneyFilters,
+  userId: number | undefined,
+): Promise<ListResult> => {
+  // Carnets privés visibles par leur seule autrice :
+  //   public, ou privé dont je suis l'auteur.
+  let query = select(journeys, [
+    "id",
+    "title",
+    "summary",
+    "created_at",
+    "updated_at",
+    "cover_path",
+  ])
+    .innerJoin(users, "author_id", "users.id")
+    .selectAs("users.display_name", "author")
+    .leftJoin(steps, "id", "steps.journey_id")
+    .leftJoin(comments, "id", "comments.journey_id")
+    .countDistinct("steps.id", "step_count")
+    .countDistinct("comments.id", "comment_count")
+    // Les commentaires supprimés (deleted_at) ne comptent pas ; les carnets
+    // sans commentaire survivent grâce au LEFT JOIN.
+    .where("comments.id", "is null")
+    .orWhere("comments.deleted_at", "is null")
+    .groupBy(
+      "id",
+      "title",
+      "summary",
+      "created_at",
+      "updated_at",
+      "cover_path",
+      "users.display_name",
+    )
+    .withTotal();
+
+  if (userId === undefined) {
+    query = query.where("visibility", "=", "public");
+  } else {
+    query = query
+      .where("visibility", "=", "public")
+      .orWhere("author_id", "=", userId);
+  }
+
+  if (filters.visibility !== undefined) {
+    query = query.where("visibility", "=", filters.visibility);
+  }
+  if (filters.author !== undefined) {
+    query = query.where("users.display_name", "ilike", `%${filters.author}%`);
+  }
+  if (filters.q !== undefined) {
+    // Recherche plein texte : la colonne `search` est un tsvector généré
+    // (titre + résumé, cf. 002_journeys.sql).
+    query = query.where("search", "matches", filters.q);
+  }
+
+  query = query
+    .orderBy(ORDER[filters.sort], "desc")
+    .limit(filters.size)
+    .offset((filters.page - 1) * filters.size);
+
+  const { rows: rawRows } = await query.execute(executor);
+  const rows = rawRows.map((row) => journeyRow.parse(row));
+
+  const ids = rows.map((row) => row.id);
+  const tagsByJourney = new Map<number, string[]>();
+  if (ids.length > 0) {
+    const { rows: tagRows } = await select(journeyTags, ["journey_id", "tag"])
+      .where("journey_id", "in", ids)
+      .execute(executor);
+    for (const raw of tagRows) {
+      const tag = tagRow.parse(raw);
+      const list = tagsByJourney.get(tag.journey_id) ?? [];
+      list.push(tag.tag);
+      tagsByJourney.set(tag.journey_id, list);
+    }
+  }
+
+  const first = rows[0];
+  return {
+    rows: rows.map(({ total: _total, ...row }) => ({
+      ...row,
+      tags: tagsByJourney.get(row.id) ?? [],
+    })),
+    total: first === undefined ? 0 : first.total,
+  };
+};
