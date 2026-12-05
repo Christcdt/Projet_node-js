@@ -218,6 +218,24 @@ describe("writeResponse", () => {
     expect(destroy).toHaveBeenCalled();
   });
 
+  it("pose le type de contenu d’un flux et conserve sa longueur", async () => {
+    const stream = new PassThrough();
+    const res = new FakeServerResponse();
+    const out: HttpResponse = {
+      status: 200,
+      headers: { "content-length": "123" },
+      body: { kind: "stream", stream, contentType: "image/png" },
+    };
+
+    await writeResponse(res as unknown as ServerResponse, Promise.resolve(out));
+
+    expect(res.writeHead).toHaveBeenCalledWith(200, {
+      "content-type": "image/png",
+      "content-length": "123",
+    });
+    stream.destroy();
+  });
+
   it("respecte aussi le garde si la réponse est déjà terminée", async () => {
     const res = new FakeServerResponse();
     res.writableEnded = true;

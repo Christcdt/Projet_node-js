@@ -1,5 +1,7 @@
 import type { Controller, HttpMethod } from "../http/types.ts";
 import type { Middleware } from "../middleware/compose.ts";
+import { upload as uploadMiddleware } from "../middleware/upload.ts";
+import type { UploadOptions } from "../middleware/upload.ts";
 import { compilePattern, RouteError } from "./pattern.ts";
 import type { Segment } from "./pattern.ts";
 import { createRouteTree } from "./tree.ts";
@@ -8,6 +10,7 @@ import type { RouteNode } from "./tree.ts";
 export type RouteOptions = Readonly<{
   middleware?: readonly Middleware[];
   version?: number | false;
+  upload?: UploadOptions;
 }>;
 
 export type GroupOptions = Readonly<{
@@ -115,6 +118,9 @@ function buildTable(
       segments: compilePattern(fullPath),
       middleware: [
         ...draft.groups.flatMap((g) => g.middleware ?? []),
+        ...(draft.opts.upload === undefined
+          ? []
+          : [uploadMiddleware(draft.opts.upload)]),
         ...(draft.opts.middleware ?? []),
       ],
       controller: draft.controller,
