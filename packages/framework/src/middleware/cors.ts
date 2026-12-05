@@ -19,7 +19,7 @@ export const cors = (): Middleware => async (ctx, next) => {
   const withOriginVary = (headers: Readonly<Record<string, string>>) => {
     const varyName = Object.keys(headers).find((name) => name.toLowerCase() === "vary") ?? "vary";
     const current = headers[varyName];
-    if (current === "*") return { ...headers, [varyName]: current };
+    if (current?.trim() === "*") return { ...headers, [varyName]: "Origin" };
 
     const values = (current ?? "")
       .split(",")
@@ -33,7 +33,8 @@ export const cors = (): Middleware => async (ctx, next) => {
 
   if (
     ctx.method === "OPTIONS" &&
-    ctx.headers["access-control-request-method"] !== undefined
+    ctx.headers["access-control-request-method"] !== undefined &&
+    ctx.allowedMethods.length > 0
   ) {
     return {
       status: 204,

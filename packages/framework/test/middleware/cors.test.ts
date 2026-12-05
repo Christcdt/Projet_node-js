@@ -25,27 +25,52 @@ const context = (patch: Partial<Context> = {}): Context => ({
 });
 
 it("passe la requête si CORS est désactivé ou si l’origine manque", async () => {
-  const next = vi.fn(async () => json({ ok: true }));
+  const expected = json({ ok: true });
+  const next = vi.fn(async () => expected);
   const middleware = cors();
 
-  await middleware(context({
+  const disabled = await middleware(context({
     config: {
       cors: { enabled: false, origins: [] },
     } as unknown as Context["config"],
     headers: { origin: "https://client.test" },
   }), next);
-  await middleware(context(), next);
+  const withoutOrigin = await middleware(context(), next);
 
   expect(next).toHaveBeenCalledTimes(2);
+  expect(disabled).toBe(expected);
+  expect(withoutOrigin).toBe(expected);
+  expect(disabled.headers).not.toHaveProperty("access-control-allow-origin");
+  expect(withoutOrigin.headers).not.toHaveProperty("access-control-allow-origin");
 });
 
 it("refuse une origine non autorisée", async () => {
   const next = vi.fn(async () => json({ ok: true }));
-  const response = await cors()(context({
+  const middleware = cors();
+  const response = await middleware(context({
     headers: { origin: "https://other.test" },
   }), next);
+  const preflight = await middleware(context({
+    method: "OPTIONS",
+    headers: {
+      origin: "https://other.test",
+      "access-control-request-method": "POST",
+    },
+  }), next);
 
-  expect(response.status).toBe(403);
+  for (const refused of [response, preflight]) {
+    expect(refused.status).toBe(403);
+    expect(refused.body).toMatchObject({
+      kind: "data",
+      data: {
+        error: {
+          code: "CORS_FORBIDDEN",
+          message: "Origine non autorisée",
+        },
+      },
+    });
+    expect(refused.headers).not.toHaveProperty("access-control-allow-origin");
+  }
   expect(next).not.toHaveBeenCalled();
 });
 
@@ -67,7 +92,7 @@ it("ajoute les en-têtes CORS à la réponse d’une origine autorisée", async 
   });
 });
 
-it("préserve le Vary générique et ne duplique pas Origin", async () => {
+it("renvoie Vary: Origin même avec un Vary générique et ne duplique pas Origin", async () => {
   const next = async () => ({ ...json({ ok: true }), headers: { vary: "*" } });
   const wildcard = await cors()(context({
     headers: { origin: "https://client.test" },
@@ -76,7 +101,7 @@ it("préserve le Vary générique et ne duplique pas Origin", async () => {
     headers: { origin: "https://client.test" },
   }), async () => ({ ...json({ ok: true }), headers: { vary: "Origin" } }));
 
-  expect(wildcard.headers.vary).toBe("*");
+  expect(wildcard.headers.vary).toBe("Origin");
   expect(existingOrigin.headers.vary).toBe("Origin");
 });
 

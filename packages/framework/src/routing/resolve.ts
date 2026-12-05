@@ -6,6 +6,7 @@ export type Resolution<T = unknown> =
       kind: "found";
       route: RouteDefinition<T>;
       params: Readonly<Record<string, string>>;
+      allow: readonly RouteMethod[];
     }>
   | Readonly<{ kind: "method-not-allowed"; allow: readonly RouteMethod[] }>
   | Readonly<{ kind: "not-found" }>
@@ -24,17 +25,19 @@ export function resolve<T>(
     const match = matchNode(tree, splitPath(path), 0, {}, path);
     if (!match) return { kind: "not-found" };
 
+    const allow = new Set<RouteMethod>(match.node.routes.keys());
+    if (allow.has("GET")) allow.add("HEAD");
+    const allowedMethods = [...allow].sort();
+
     const route =
       match.node.routes.get(method) ??
       (method === "HEAD" ? match.node.routes.get("GET") : undefined);
 
     if (!route) {
-      const allow = new Set<RouteMethod>(match.node.routes.keys());
-      if (allow.has("GET")) allow.add("HEAD");
-      return { kind: "method-not-allowed", allow: [...allow].sort() };
+      return { kind: "method-not-allowed", allow: allowedMethods };
     }
 
-    return { kind: "found", route, params: match.params };
+    return { kind: "found", route, params: match.params, allow: allowedMethods };
   } catch (error: unknown) {
     if (error instanceof RouteError) {
       return { kind: "bad-request", message: error.message };

@@ -1,9 +1,16 @@
 import { describe, expect, test, vi, beforeEach } from "vitest";
 import { postgres } from "../../src/query/connection.js";
-import { QueryError } from "../../src/query/table.js";
+import { QueryError, table } from "../../src/query/table.js";
+import { object } from "../../src/validation/composites.ts";
+import { int } from "../../src/validation/scalars.ts";
+
+const journeys = table("journeys", ["id"] as const);
 
 const mockQuery = vi.fn();
 const mockEnd = vi.fn();
+const mockConnect = vi.fn();
+const mockClientQuery = vi.fn();
+const mockRelease = vi.fn();
 
 vi.mock("pg", () => {
   return {
@@ -11,6 +18,7 @@ vi.mock("pg", () => {
       Pool: vi.fn(function (this: any) {
         this.query = mockQuery;
         this.end = mockEnd;
+        this.connect = mockConnect;
       }),
     },
   };
@@ -20,7 +28,17 @@ describe("QB-01 : Connexion", () => {
   beforeEach(() => {
     mockQuery.mockReset();
     mockEnd.mockReset();
+    mockConnect.mockReset();
+    mockClientQuery.mockReset();
+    mockRelease.mockReset();
+
     mockQuery.mockResolvedValue({ rows: [] });
+    mockEnd.mockResolvedValue(undefined);
+    mockClientQuery.mockResolvedValue({ rows: [] });
+    mockConnect.mockResolvedValue({
+      query: mockClientQuery,
+      release: mockRelease,
+    });
   });
 
   test("connect() initialise le pool et vérifie la connexion", async () => {
@@ -62,19 +80,54 @@ describe("QB-01 : Connexion", () => {
     );
   });
 
+  test("connect() conserve l'erreur originale même si end() échoue (catch imbriqué)", async () => {
+    const driverError = new Error("SELECT failed");
+    mockQuery.mockRejectedValueOnce(driverError);
+    mockEnd.mockRejectedValueOnce(new Error("end failed")); // Couvre le catch imbriqué
+    const db = postgres();
+    const error = await db.connect("postgres://localhost:5432/test").catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(QueryError);
+    expect(error).toMatchObject({
+      message: "Impossible de se connecter à la base de données",
+      cause: driverError,
+    });
+  });
+
   test("executor() lève une erreur si non connecté", () => {
     const db = postgres();
     expect(() => db.executor()).toThrowError(/Base non connectée/);
   });
 
+  test("un builder lié lève une erreur si la base n'est pas connectée", async () => {
+    const db = postgres();
+    await expect(
+      db.from(journeys).select("id").execute(object({ id: int() }))
+    ).rejects.toThrowError(/Base non connectée/);
+  });
+
   test("executor() exécute une requête avec succès", async () => {
     const db = postgres();
-    await db.connect("postgres://localhost:5432/test"); 
-    mockQuery.mockResolvedValueOnce({ rows: [{ id: 1 }] }); 
+    await db.connect("postgres://localhost:5432/test");
+    mockQuery.mockResolvedValueOnce({ rows: [{ id: 1 }] });
     const ex = db.executor();
     const res = await ex.query("SELECT * FROM users", [1]);
     expect(res.rows).toEqual([{ id: 1 }]);
     expect(mockQuery).toHaveBeenCalledWith("SELECT * FROM users", [1]);
+  });
+
+  test("la base expose des builders liés avec execute(schéma)", async () => {
+    const db = postgres();
+    await db.connect("postgres://localhost:5432/test");
+    mockQuery.mockResolvedValueOnce({ rows: [{ id: "1" }] });
+
+    const rows: { id: number }[] = await db
+      .from(journeys)
+      .select("id")
+      .execute(object({ id: int({ coerce: true }) }));
+
+    expect(rows).toEqual([{ id: 1 }]);
+    expect(mockQuery).toHaveBeenLastCalledWith('SELECT "id" FROM "journeys"', []);
   });
 
   test("executor() encapsule les erreurs SQL (instance Error)", async () => {
@@ -95,6 +148,57 @@ describe("QB-01 : Connexion", () => {
     await expect(ex.query("BAD SQL", [])).rejects.toThrowError(
       new QueryError("Erreur d'exécution SQL")
     );
+  });
+
+  test("transaction() lève une erreur si non connecté", async () => {
+    const db = postgres();
+    await expect(db.transaction(async () => {})).rejects.toThrowError(/Base non connectée/);
+  });
+
+  test("transaction() exécute le travail, commit et libère le client", async () => {
+    const db = postgres();
+    await db.connect("postgres://localhost:5432/test");
+
+    const result = await db.transaction(async (tx) => {
+      const r = await tx.query("INSERT INTO users VALUES ($1)", [1]);
+      return r.rows.length;
+    });
+
+    expect(result).toBe(0);
+    expect(mockConnect).toHaveBeenCalledOnce();
+
+    const sqls = mockClientQuery.mock.calls.map((c) => c[0]);
+    expect(sqls).toContain("BEGIN");
+    expect(sqls).toContain("INSERT INTO users VALUES ($1)");
+    expect(sqls).toContain("COMMIT");
+    expect(sqls).not.toContain("ROLLBACK");
+
+    expect(mockRelease).toHaveBeenCalledTimes(1);
+    expect(mockRelease.mock.calls[0]![0]).not.toBe(true);
+  });
+
+  test("transaction() rollback et libère le client en cas d'erreur du travail", async () => {
+    const db = postgres();
+    await db.connect("postgres://localhost:5432/test");
+
+    mockClientQuery.mockImplementation(async (sql: string) => {
+      if (sql.startsWith("INSERT")) throw new Error("boom");
+      return { rows: [] };
+    });
+
+    await expect(
+      db.transaction(async (tx) => {
+        await tx.query("INSERT INTO users VALUES ($1)", [1]);
+      })
+    ).rejects.toThrow();
+
+    const sqls = mockClientQuery.mock.calls.map((c) => c[0]);
+    expect(sqls).toContain("BEGIN");
+    expect(sqls).toContain("ROLLBACK");
+    expect(sqls).not.toContain("COMMIT");
+
+    // Le client est libéré (avec destroy=true en cas d'erreur, selon transaction.ts)
+    expect(mockRelease).toHaveBeenCalledTimes(1);
   });
 
   test("close() ferme le pool", async () => {
