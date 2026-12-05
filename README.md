@@ -1,7 +1,34 @@
-# Initialiser et vérifier le projet
+# Carnet de voyage — framework Node.js maison
+
+API d'un carnet de voyage construite sur un framework HTTP écrit from scratch
+(TypeScript strict, sans Express). Le dépôt est un monorepo :
+
+- `packages/framework/` — le framework : routage versionné, middlewares, validation, Query Builder PostgreSQL, fichiers, auth JWT.
+- `apps/api/` — l'application métier : configuration, routes, migrations SQL dans `apps/api/migrations/`.
+
+## Prérequis
+
+- **Node.js ≥ 20** et **PostgreSQL** en local (ou le `docker-compose.yml` du dépôt, qui fournit une base).
+
+## Démarrer en local
 
 ```bash
-npm install
+npm install                      # installe les dépendances (workspaces)
+cp .env.example .env             # puis remplir DATABASE_URL et JWT_SECRET
+npm run dev                      # lance l'API en watch ; les migrations SQL s'appliquent au démarrage
+```
+
+`DATABASE_URL` pointe vers ta base locale, par exemple `postgres://user:mdp@localhost:5432/carnet`.
+Les données de démonstration (comptes de test) se chargent avec `npx tsx apps/api/src/seed.ts`.
+
+Endpoints exposés : `GET /health` (non versionné) puis `GET /v1/journeys`, `GET /v1|v2/journeys/{id}`, `POST /v1/journeys`, `PATCH|DELETE /v1/journeys/{id}`. Les routes protégées attendent `Authorization: Bearer <jeton>`.
+
+## Vérifier son travail
+
+```bash
+npm run typecheck   # contrôle TypeScript strict, doit être propre
+npm test            # la suite complète ; la couverture doit rester à 100 % (seuil bloquant)
+npm run check       # typecheck + tests + build, avant d'ouvrir une PR
 ```
 
 # Workflow
