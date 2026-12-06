@@ -28,6 +28,13 @@ import {
 } from "../journeys/repo.ts";
 import { detailV1, detailV2, toV1, toV2 } from "../journeys/present.ts";
 import { removeJourneyFiles } from "../journeys/files.ts";
+import {
+  addStep,
+  getJourneyStep,
+  moveStep,
+  stepCreateSchema,
+  type StepCreate,
+} from "../journeys/steps.ts";
 
 const SIZE_MAX = 50;
 
@@ -215,6 +222,79 @@ Route.group({ middleware: [auth()] }, () => {
   }).name("journeys.update");
 
   Route.delete("/journeys/{journeyId}", destroy).name("journeys.destroy");
+});
+
+// ─── STP-01 / STP-02 : ajout et déplacement des étapes ─────────────────────
+
+const stepIdOf = (ctx: Context): number => {
+  const raw = ctx.params["stepId"];
+  const id = raw === undefined ? NaN : Number(raw);
+  if (!Number.isSafeInteger(id) || id < 1) {
+    throw new HttpError(404, "NOT_FOUND", "Étape introuvable");
+  }
+  return id;
+};
+
+const stepShow: Controller = async (ctx) => {
+  const journey = await requireVisibleJourney(ctx);
+  const step = await getJourneyStep(
+    database.executor(),
+    journey.id,
+    stepIdOf(ctx),
+  );
+  if (step === undefined) {
+    throw new HttpError(404, "NOT_FOUND", "Étape introuvable");
+  }
+  return json(step);
+};
+
+const storeStep: Controller<Readonly<Record<string, string>>, StepCreate> = async (ctx) => {
+  const journey = await requireOwnedJourney(ctx);
+  const photo = ctx.files["photo"];
+  const step = await database.transaction((tx) =>
+    addStep(tx, journey.id, ctx.body, photo?.name),
+  );
+  return created(
+    step,
+    ctx.url("journeys.steps.show", {
+      journeyId: journey.id,
+      stepId: step.id,
+    }),
+  );
+};
+
+const movePositionSchema = v.object({
+  position: v.int({ coerce: true }),
+});
+
+type MovePositionBody = Infer<typeof movePositionSchema>;
+
+const moveStepController: Controller<Readonly<Record<string, string>>, MovePositionBody> = async (ctx) => {
+  const journey = await requireOwnedJourney(ctx);
+  await database.transaction((tx) =>
+    moveStep(tx, journey.id, stepIdOf(ctx), ctx.body.position),
+  );
+  return noContent();
+};
+
+Route.group({ middleware: [optionalAuth()] }, () => {
+  Route.get(
+    "/journeys/{journeyId}/steps/{stepId}",
+    stepShow,
+  ).name("journeys.steps.show");
+});
+
+Route.group({ middleware: [auth()] }, () => {
+  Route.post("/journeys/{journeyId}/steps", storeStep, {
+    upload: { field: "photo", required: false },
+    body: stepCreateSchema,
+  }).name("journeys.steps.store");
+
+  Route.patch(
+    "/journeys/{journeyId}/steps/{stepId}/position",
+    moveStepController,
+    { body: movePositionSchema },
+  ).name("journeys.steps.move");
 });
 
 // ─── JRN-03 : création d'un carnet avec couverture ──────────────────────────

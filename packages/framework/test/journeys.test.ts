@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { Executor } from "../src/query/connection.ts";
+import { createDb } from "../src/query/db.ts";
 import {
   canSee,
   deleteJourney,
@@ -19,6 +20,7 @@ import {
   toV2,
 } from "../../../apps/api/src/journeys/present.ts";
 import { removeJourneyFiles } from "../../../apps/api/src/journeys/files.ts";
+import { addStep, moveStep } from "../../../apps/api/src/journeys/steps.ts";
 
 const row = {
   id: 1,
@@ -241,6 +243,101 @@ describe("removeJourneyFiles", () => {
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
+  });
+});
+
+describe("addStep / moveStep", () => {
+  const trackedPositions = () => {
+    const positions = [1, 2, 3, 4].map((position) => ({ id: position, position }));
+    const calls: { text: string; values: readonly unknown[] }[] = [];
+    const executor: Executor = {
+      async query(text, values) {
+        calls.push({ text, values });
+        if (calls.length === 1) return { rows: positions.map((step) => ({ ...step })) };
+        if (calls.length === 2) {
+          const delta = Number(values[0]);
+          const from = Number(values[2]);
+          const to = Number(values[3]);
+          for (const step of positions) {
+            const affected = text.includes('"position" >= $3')
+              ? step.position >= from && step.position < to
+              : step.position > from && step.position <= to;
+            if (affected) step.position += delta;
+          }
+        } else {
+          const target = Number(values[0]);
+          const id = Number(values[2]);
+          const step = positions.find((candidate) => candidate.id === id);
+          if (step) step.position = target;
+        }
+        return { rows: [] };
+      },
+    };
+    return { calls, positions, executor };
+  };
+
+  it("insère une étape en position demandée et décale les suivantes", async () => {
+    const calls: { text: string; values: readonly unknown[] }[] = [];
+    const happenedOn = new Date("2026-03-12T00:00:00.000Z");
+    const executor: Executor = {
+      async query(text, values) {
+        calls.push({ text, values });
+        if (calls.length === 1) return { rows: [{ last_position: 3 }] };
+        if (calls.length === 3) {
+          return {
+            rows: [{
+              id: 8,
+              journey_id: 1,
+              title: "Arrivée",
+              description: "",
+              photo_path: "photo.png",
+              position: 1,
+              happened_on: happenedOn,
+            }],
+          };
+        }
+        return { rows: [] };
+      },
+    };
+    const step = await addStep(createDb(executor), 1, {
+      title: "Arrivée",
+      description: "",
+      date: happenedOn,
+      position: 1,
+    }, "photo.png");
+
+    expect(step).toMatchObject({ id: 8, position: 1, photo_path: "photo.png" });
+    expect(calls[0]?.text).toContain('MAX("steps"."position") AS "last_position"');
+    expect(calls[1]?.text).toContain('"position" = "position" + $1');
+    expect(calls[1]?.values).toEqual([1, 1, 1]);
+    expect(calls[2]?.text).toContain('INSERT INTO "steps"');
+  });
+
+  it("déplace une étape vers l'avant et compacte l'intervalle", async () => {
+    const { calls, positions, executor } = trackedPositions();
+    await moveStep(createDb(executor), 1, 4, 2);
+
+    expect(calls[0]?.text).toContain("FOR UPDATE");
+    expect(calls[1]?.values).toEqual([1, 1, 2, 4]);
+    expect(calls[1]?.text).toContain('"steps"."position" >= $3 AND "steps"."position" < $4');
+    expect(calls[2]?.values).toEqual([2, 1, 4]);
+    expect(positions.sort((a, b) => a.position - b.position).map((step) => step.id))
+      .toEqual([1, 4, 2, 3]);
+  });
+
+  it("déplace une étape vers l'arrière, borne à la fin et évite les écritures si inchangée", async () => {
+    const backwards = trackedPositions();
+    await moveStep(createDb(backwards.executor), 1, 1, 9);
+    expect(backwards.calls).toHaveLength(3);
+    expect(backwards.calls[1]?.values).toEqual([-1, 1, 1, 4]);
+    expect(backwards.calls[2]?.values).toEqual([4, 1, 1]);
+    expect(backwards.positions.sort((a, b) => a.position - b.position).map((step) => step.id))
+      .toEqual([2, 3, 4, 1]);
+
+    const unchanged = trackedPositions();
+    await moveStep(createDb(unchanged.executor), 1, 2, 2);
+    expect(unchanged.calls).toHaveLength(1);
+    expect(unchanged.positions.map((step) => step.position)).toEqual([1, 2, 3, 4]);
   });
 });
 
