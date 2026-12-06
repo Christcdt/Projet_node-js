@@ -24,6 +24,7 @@ import {
   type JourneyFilters,
 } from "../journeys/repo.ts";
 import { detailV1, detailV2, toV1, toV2 } from "../journeys/present.ts";
+import { removeJourneyFiles } from "../journeys/files.ts";
 
 const SIZE_MAX = 50;
 
@@ -117,7 +118,6 @@ const patchSchema = v.object({
   title: v.optional(v.string({ min: 1, max: 200 })),
   summary: v.optional(v.string({ max: 2000 })),
   visibility: v.optional(v.oneOf(["public", "private"] as const)),
-  cover_path: v.optional(v.string({ min: 1 })),
 });
 
 // Invisible → 404 (même règle que la consultation) ; visible mais pas
@@ -130,19 +130,46 @@ const requireOwnedJourney = async (ctx: Context) => {
   return journey;
 };
 
+type JourneyPatchBody = Infer<typeof patchSchema>;
+
+const update: Controller<{}, JourneyPatchBody> = async (ctx) => {
+  const journey = await requireOwnedJourney(ctx);
+  const patch = ctx.body;
+  const cover = ctx.files["cover"];
+  const executor = database.executor();
+  await updateJourney(executor, journey.id, {
+    ...patch,
+    ...(cover === undefined ? {} : { cover_path: cover.name }),
+  });
+  if (cover !== undefined && journey.cover_path !== null) {
+    // La mise à jour est déjà validée : garder le nouveau fichier même si
+    // l'ancien fichier ne peut pas être supprimé.
+    await removeJourneyFiles([journey.cover_path], ctx.config.uploads.dir).catch(
+      () => undefined,
+    );
+  }
+  return noContent();
+};
+
+const destroy: Controller = async (ctx) => {
+  const journey = await requireOwnedJourney(ctx);
+  const executor = database.executor();
+  const steps = await listSteps(executor, journey.id);
+  await deleteJourney(executor, journey.id);
+  await removeJourneyFiles(
+    [journey.cover_path, ...steps.map((step) => step.photo_path)],
+    ctx.config.uploads.dir,
+  );
+  return noContent();
+};
+
 Route.group({ middleware: [auth()] }, () => {
-  Route.patch("/journeys/{journeyId}", async (ctx) => {
-    const journey = await requireOwnedJourney(ctx);
-    const patch = patchSchema.parse(ctx.body);
-    await updateJourney(database.executor(), journey.id, patch);
-    return noContent();
+  Route.patch("/journeys/{journeyId}", update, {
+    upload: { field: "cover", required: false },
+    body: patchSchema,
   }).name("journeys.update");
 
-  Route.delete("/journeys/{journeyId}", async (ctx) => {
-    const journey = await requireOwnedJourney(ctx);
-    await deleteJourney(database.executor(), journey.id);
-    return noContent();
-  }).name("journeys.destroy");
+  Route.delete("/journeys/{journeyId}", destroy).name("journeys.destroy");
 });
 
 // ─── JRN-03 : création d'un carnet avec couverture ──────────────────────────

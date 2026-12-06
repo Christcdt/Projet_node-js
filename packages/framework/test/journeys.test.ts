@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import type { Executor } from "../src/query/connection.ts";
 import {
   canSee,
@@ -15,6 +18,7 @@ import {
   toV1,
   toV2,
 } from "../../../apps/api/src/journeys/present.ts";
+import { removeJourneyFiles } from "../../../apps/api/src/journeys/files.ts";
 
 const row = {
   id: 1,
@@ -201,6 +205,24 @@ describe("updateJourney / deleteJourney", () => {
     expect(values[0]?.[0]).toBe("Nouveau");
     await deleteJourney(executor, 1);
     expect(calls[1]).toContain('DELETE FROM "journeys" WHERE "journeys"."id" = $1');
+  });
+});
+
+describe("removeJourneyFiles", () => {
+  it("supprime les fichiers liés une seule fois et ignore les chemins absents", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "carnet-journey-files-"));
+    const cover = join(directory, "cover.png");
+    await writeFile(cover, "cover");
+
+    try {
+      await removeJourneyFiles(
+        ["cover.png", "cover.png", null, "already-removed.png"],
+        directory,
+      );
+      await expect(readFile(cover)).rejects.toMatchObject({ code: "ENOENT" });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 });
 
