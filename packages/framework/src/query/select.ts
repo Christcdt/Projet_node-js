@@ -65,6 +65,7 @@ export type SelectBuilder<
   ): SelectBuilder<Name, Cols, Selected, Joined, Aliases, Execution>;
   limit(n: number): SelectBuilder<Name, Cols, Selected, Joined, Aliases, Execution>;
   offset(n: number): SelectBuilder<Name, Cols, Selected, Joined, Aliases, Execution>;
+  forUpdate(): SelectBuilder<Name, Cols, Selected, Joined, Aliases, Execution>;
   withTotal(): SelectBuilder<Name, Cols, Selected, Joined, Aliases | "total", Execution>;
   toSQL(): { text: string; values: readonly unknown[] };
   execute: Execution;
@@ -88,6 +89,7 @@ type BuilderState = Readonly<{
   total: boolean;
   limit: number | undefined;
   offset: number | undefined;
+  forUpdate: boolean;
 }>;
 
 const ALIAS = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -236,6 +238,7 @@ export function select<
         values.push(state.offset);
         text += ` OFFSET $${values.length}`;
       }
+      if (state.forUpdate) text += " FOR UPDATE";
 
       return { text, values };
     };
@@ -321,6 +324,9 @@ export function select<
         if (!Number.isSafeInteger(n) || n < 0) throw new QueryError("offset invalide");
         return makeBuilder<J, A, E>({ ...state, offset: n }, makeExecute);
       },
+      forUpdate() {
+        return makeBuilder<J, A, E>({ ...state, forUpdate: true }, makeExecute);
+      },
       withTotal() {
         assertAlias(state, "total");
         return makeBuilder<J, A | "total", E>({ ...state, total: true }, makeExecute);
@@ -347,5 +353,6 @@ export function select<
     total: false,
     limit: undefined,
     offset: undefined,
+    forUpdate: false,
   }, executeFor);
 }

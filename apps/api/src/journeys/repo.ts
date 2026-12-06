@@ -202,7 +202,7 @@ const stepRow: Schema<JourneyStep> = v.object({
   description: v.string(),
   photo_path: v.nullable(v.string()),
   position: v.int({ coerce: true }),
-  happened_on: v.date(),
+  happened_on: v.date({ coerce: true }),
 });
 
 export type JourneyStep = Readonly<{
