@@ -1,9 +1,11 @@
 import {
   deleteFrom,
+  HttpError,
   insertInto,
   select,
   update,
   type Executor,
+  type Infer,
   type Schema,
   v,
 } from "@carnet/framework";
@@ -228,6 +230,31 @@ export type JourneyComment = Readonly<{
   author: string;
 }>;
 
+const pagedCommentRow: Schema<PagedJourneyComment> = v.object({
+  id: v.int({ coerce: true }),
+  journey_id: v.int({ coerce: true }),
+  author_id: v.int({ coerce: true }),
+  content: v.string(),
+  created_at: v.date({ coerce: true }),
+  author_name: v.string(),
+  total: v.int({ coerce: true }),
+});
+
+export type PagedJourneyComment = Readonly<{
+  id: number;
+  journey_id: number;
+  author_id: number;
+  content: string;
+  created_at: Date;
+  author_name: string;
+  total: number;
+}>;
+
+export type CommentPage = Readonly<{
+  rows: readonly PagedJourneyComment[];
+  total: number;
+}>;
+
 // Règle de visibilité partagée : public, ou privé dont je suis l'auteur.
 export const canSee = (
   journey: Readonly<{ author_id: number; visibility: string }>,
@@ -256,6 +283,18 @@ export const getJourney = async (
   return row === undefined ? undefined : journeyDetailRow.parse(row);
 };
 
+export const findReadable = async (
+  executor: Executor,
+  id: number,
+  userId: number | undefined,
+): Promise<JourneyDetail> => {
+  const journey = await getJourney(executor, id);
+  if (journey === undefined || !canSee(journey, userId)) {
+    throw new HttpError(404, "JOURNEY_NOT_FOUND", "Carnet introuvable");
+  }
+  return journey;
+};
+
 export const listSteps = async (
   executor: Executor,
   journeyId: number,
@@ -280,7 +319,7 @@ export const countComments = async (
   executor: Executor,
   journeyId: number,
 ): Promise<number> => {
-  const { rows } = await select(comments, ["id"])
+  const { rows } = await select(comments, [])
     .count("id", "comment_count")
     .where("journey_id", "=", journeyId)
     .where("deleted_at", "is null")
@@ -295,15 +334,91 @@ export const listComments = async (
   executor: Executor,
   journeyId: number,
 ): Promise<readonly JourneyComment[]> => {
-  const { rows } = await select(comments, ["id", "content", "created_at"])
+  const { rows } = await listJourneyComments(executor, journeyId, 1, COMMENT_PAGE_SIZE);
+  return rows.map((row) => commentRow.parse({
+    id: row.id,
+    content: row.content,
+    created_at: row.created_at,
+    author: row.author_name,
+  }));
+};
+
+export const listJourneyComments = async (
+  executor: Executor,
+  journeyId: number,
+  page: number,
+  size: number,
+): Promise<CommentPage> => {
+  const { rows: rawRows } = await select(comments, [
+    "id",
+    "journey_id",
+    "author_id",
+    "content",
+    "created_at",
+  ])
     .innerJoin(users, "author_id", "users.id")
-    .selectAs("users.display_name", "author")
+    .selectAs("users.display_name", "author_name")
     .where("journey_id", "=", journeyId)
     .where("deleted_at", "is null")
     .orderBy("created_at", "asc")
-    .limit(COMMENT_PAGE_SIZE)
+    .limit(size)
+    .offset((page - 1) * size)
+    .withTotal()
     .execute(executor);
-  return rows.map((row) => commentRow.parse(row));
+  const rows = rawRows.map((row) => pagedCommentRow.parse(row));
+  return {
+    rows,
+    total: rows[0]?.total ?? await countComments(executor, journeyId),
+  };
+};
+
+const insertedCommentRow = v.object({ id: v.int({ coerce: true }) });
+
+export const createComment = async (
+  executor: Executor,
+  journeyId: number,
+  authorId: number,
+  content: string,
+): Promise<number> => {
+  const { rows } = await insertInto(comments)
+    .values({ journey_id: journeyId, author_id: authorId, content })
+    .returning("id")
+    .execute(executor);
+  const row = rows[0];
+  if (row === undefined) throw new Error("INSERT comments sans ligne retournée");
+  return insertedCommentRow.parse(row).id;
+};
+
+const commentOwnerRow = v.object({
+  id: v.int({ coerce: true }),
+  journey_id: v.int({ coerce: true }),
+  author_id: v.int({ coerce: true }),
+});
+
+export type CommentOwner = Infer<typeof commentOwnerRow>;
+
+export const findActiveComment = async (
+  executor: Executor,
+  id: number,
+): Promise<CommentOwner | undefined> => {
+  const { rows } = await select(comments, ["id", "journey_id", "author_id"])
+    .where("id", "=", id)
+    .where("deleted_at", "is null")
+    .limit(1)
+    .execute(executor);
+  const row = rows[0];
+  return row === undefined ? undefined : commentOwnerRow.parse(row);
+};
+
+export const softDeleteComment = async (
+  executor: Executor,
+  id: number,
+): Promise<void> => {
+  await update(comments)
+    .set({ deleted_at: new Date() })
+    .where("id", "=", id)
+    .where("deleted_at", "is null")
+    .execute(executor);
 };
 
 // ─── JRN-05 : mise à jour et suppression par la propriétaire ────────────────

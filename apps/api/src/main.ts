@@ -1,6 +1,7 @@
 import { kernel } from "./kernel.ts";
 import "./routes/system.ts";
 import "./routes/journeys.ts";
+import "./routes/comments.ts";
 
 try {
   await kernel.boot();
