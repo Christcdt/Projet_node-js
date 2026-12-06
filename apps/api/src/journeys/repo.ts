@@ -18,7 +18,7 @@ import {
 export type JourneySort = "created" | "steps" | "comments";
 
 export type JourneyFilters = Readonly<{
-  author?: string;
+  author?: number;
   visibility?: "public" | "private";
   q?: string;
   sort: JourneySort;
@@ -28,12 +28,14 @@ export type JourneyFilters = Readonly<{
 
 const journeyRow: Schema<JourneyRow> = v.object({
   id: v.int({ coerce: true }),
+  author_id: v.int({ coerce: true }),
   title: v.string(),
   summary: v.string(),
   created_at: v.date(),
   updated_at: v.date(),
   cover_path: v.nullable(v.string()),
   author: v.string(),
+  author_avatar: v.nullable(v.string()),
   step_count: v.int({ coerce: true }),
   comment_count: v.int({ coerce: true }),
   total: v.int({ coerce: true }),
@@ -41,12 +43,14 @@ const journeyRow: Schema<JourneyRow> = v.object({
 
 export type JourneyRow = Readonly<{
   id: number;
+  author_id: number;
   title: string;
   summary: string;
   created_at: Date;
   updated_at: Date;
   cover_path: string | null;
   author: string;
+  author_avatar: string | null;
   step_count: number;
   comment_count: number;
   total: number;
@@ -91,6 +95,8 @@ export const listJourneys = async (
   ])
     .innerJoin(users, "author_id", "users.id")
     .selectAs("users.display_name", "author")
+    .selectAs("users.id", "author_id")
+    .selectAs("users.avatar_path", "author_avatar")
     .leftJoin(steps, "id", "steps.journey_id")
     .leftJoin(comments, "id", "comments.journey_id")
     .countDistinct("steps.id", "step_count")
@@ -106,7 +112,9 @@ export const listJourneys = async (
       "created_at",
       "updated_at",
       "cover_path",
+      "users.id",
       "users.display_name",
+      "users.avatar_path",
     )
     .withTotal();
 
@@ -122,7 +130,7 @@ export const listJourneys = async (
     query = query.where("visibility", "=", filters.visibility);
   }
   if (filters.author !== undefined) {
-    query = query.where("users.display_name", "ilike", `%${filters.author}%`);
+    query = query.where("journeys.author_id", "=", filters.author);
   }
   if (filters.q !== undefined) {
     // Recherche plein texte : la colonne `search` est un tsvector généré

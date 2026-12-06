@@ -4,6 +4,7 @@ import type {
   JourneyStep,
   ListedJourney,
 } from "./repo.ts";
+import type { Context } from "@carnet/framework";
 
 // Forme réduite v1 : figée, l'ajout de v2 ne la change pas.
 export const toV1 = (journey: ListedJourney) =>
@@ -16,11 +17,19 @@ export const toV1 = (journey: ListedJourney) =>
   });
 
 // Forme détaillée v2 : ajoute auteur, coverUrl, tags, commentCount, updatedAt.
-export const toV2 = (journey: ListedJourney) =>
+export const toV2 = (journey: ListedJourney, url: Context["url"]) =>
   Object.freeze({
     ...toV1(journey),
-    author: journey.author,
-    coverUrl: journey.cover_path,
+    author: {
+      id: journey.author_id,
+      displayName: journey.author,
+      avatarUrl: journey.author_avatar === null
+        ? null
+        : url("users.avatar", { userId: journey.author_id }),
+    },
+    coverUrl: journey.cover_path === null
+      ? null
+      : url("journeys.cover", { journeyId: journey.id }),
     tags: [...journey.tags],
     commentCount: journey.comment_count,
     updatedAt: journey.updated_at.toISOString(),

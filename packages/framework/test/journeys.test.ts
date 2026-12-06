@@ -22,12 +22,14 @@ import { removeJourneyFiles } from "../../../apps/api/src/journeys/files.ts";
 
 const row = {
   id: 1,
+  author_id: 7,
   title: "Islande",
   summary: "Road-trip",
   created_at: new Date("2026-01-01"),
   updated_at: new Date("2026-02-01"),
   cover_path: "u/cover.jpg",
   author: "Alice",
+  author_avatar: "u/alice.png",
   step_count: 3,
   comment_count: 5,
   total: 12,
@@ -86,6 +88,16 @@ describe("listJourneys", () => {
     expect(calls[0]).toContain("OFFSET $4");
   });
 
+  it("filtre par identifiant numérique de l'autrice", async () => {
+    const calls: string[] = [];
+    await listJourneys(
+      executorOf([[row]], calls),
+      { ...filters, author: 7 },
+      undefined,
+    );
+    expect(calls[0]).toContain('"journeys"."author_id" = $2');
+  });
+
   it("lit le total en ligne et rattache les tags de la seconde requête", async () => {
     const result = await listJourneys(
       executorOf([[row], [{ journey_id: 1, tag: "été" }]]),
@@ -118,11 +130,17 @@ describe("présentation", () => {
   });
 
   it("enrichit v2 avec auteur, coverUrl, tags, commentCount, updatedAt", () => {
-    const v2 = toV2(journey);
+    const url = (name: string, params?: Readonly<Record<string, string | number>>) =>
+      `${name}/${params?.userId ?? params?.journeyId}`;
+    const v2 = toV2(journey, url);
     expect(v2).toMatchObject({
       id: 1,
-      author: "Alice",
-      coverUrl: "u/cover.jpg",
+      author: {
+        id: 7,
+        displayName: "Alice",
+        avatarUrl: "users.avatar/7",
+      },
+      coverUrl: "journeys.cover/1",
       tags: ["été", "nord"],
       commentCount: 5,
     });

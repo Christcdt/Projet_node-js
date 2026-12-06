@@ -4,6 +4,8 @@ import {
   json,
   noContent,
   Route,
+  select,
+  serveFile,
   type Context,
   type Controller,
   type Infer,
@@ -11,6 +13,7 @@ import {
 } from "@carnet/framework";
 import { auth, optionalAuth } from "@carnet/framework/middlewares";
 import { database } from "../kernel.ts";
+import { users } from "../db/tables.ts";
 import {
   canSee,
   countComments,
@@ -29,7 +32,7 @@ import { removeJourneyFiles } from "../journeys/files.ts";
 const SIZE_MAX = 50;
 
 const filtersSchema = v.object({
-  author: v.optional(v.string({ min: 1 })),
+  author: v.optional(v.int({ coerce: true, min: 1 })),
   visibility: v.optional(v.oneOf(["public", "private"] as const)),
   q: v.optional(v.string({ min: 1 })),
   sort: v.withDefault(v.oneOf(["created", "steps", "comments"] as const), "created"),
@@ -43,7 +46,7 @@ const filtersOf = (ctx: Context): JourneyFilters => {
 };
 
 const list =
-  (present: (journey: Parameters<typeof toV1>[0]) => object) =>
+  (present: (journey: Parameters<typeof toV1>[0], url: Context["url"]) => object) =>
   async (ctx: Context) => {
     const filters = filtersOf(ctx);
     const { rows, total } = await listJourneys(
@@ -52,7 +55,7 @@ const list =
       ctx.user?.id,
     );
     return json({
-      data: rows.map(present),
+      data: rows.map((journey) => present(journey, ctx.url)),
       meta: { page: filters.page, size: filters.size, total },
     });
   };
@@ -66,6 +69,48 @@ Route.group({ middleware: [optionalAuth()] }, () => {
 
 Route.group({ version: 2, as: "v2.", middleware: [optionalAuth()] }, () => {
   Route.get("/journeys", list(toV2)).name("journeys.index");
+});
+
+const journeyCover = async (ctx: Context) => {
+  const journey = await requireVisibleJourney(ctx);
+  if (journey.cover_path === null) {
+    throw new HttpError(404, "NOT_FOUND", "Couverture introuvable");
+  }
+  return serveFile({ ...ctx, params: { path: journey.cover_path } });
+};
+
+const userIdOf = (ctx: Context): number => {
+  const raw = ctx.params["userId"];
+  const id = raw === undefined ? NaN : Number(raw);
+  if (!Number.isSafeInteger(id) || id < 1) {
+    throw new HttpError(404, "NOT_FOUND", "Utilisateur introuvable");
+  }
+  return id;
+};
+
+const avatarRow = v.object({
+  avatar_path: v.nullable(v.string()),
+});
+
+const userAvatar = async (ctx: Context) => {
+  const { rows } = await select(users, ["avatar_path"])
+    .where("id", "=", userIdOf(ctx))
+    .limit(1)
+    .execute(database.executor());
+  const row = rows[0];
+  if (row === undefined) {
+    throw new HttpError(404, "NOT_FOUND", "Avatar introuvable");
+  }
+  const avatar = avatarRow.parse(row).avatar_path;
+  if (avatar === null) {
+    throw new HttpError(404, "NOT_FOUND", "Avatar introuvable");
+  }
+  return serveFile({ ...ctx, params: { path: avatar } });
+};
+
+Route.group({ middleware: [optionalAuth()] }, () => {
+  Route.get("/journeys/{journeyId}/cover", journeyCover).name("journeys.cover");
+  Route.get("/users/{userId}/avatar", userAvatar).name("users.avatar");
 });
 
 // ─── JRN-04 : consultation d'un carnet ──────────────────────────────────────
