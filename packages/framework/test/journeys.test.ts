@@ -1,7 +1,24 @@
 import { describe, expect, it } from "vitest";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import type { Executor } from "../src/query/connection.ts";
-import { listJourneys } from "../../../apps/api/src/journeys/repo.ts";
-import { toV1, toV2 } from "../../../apps/api/src/journeys/present.ts";
+import {
+  canSee,
+  deleteJourney,
+  getJourney,
+  listComments,
+  listJourneys,
+  listSteps,
+  updateJourney,
+} from "../../../apps/api/src/journeys/repo.ts";
+import {
+  detailV1,
+  detailV2,
+  toV1,
+  toV2,
+} from "../../../apps/api/src/journeys/present.ts";
+import { removeJourneyFiles } from "../../../apps/api/src/journeys/files.ts";
 
 const row = {
   id: 1,
@@ -112,5 +129,180 @@ describe("présentation", () => {
     // L'ajout de v2 ne change pas les clés partagées avec v1.
     expect({ id: v2.id, title: v2.title, summary: v2.summary, stepCount: v2.stepCount })
       .toMatchObject({ id: 1, title: "Islande", stepCount: 3 });
+  });
+});
+
+// ─── JRN-04 : consultation ──────────────────────────────────────────────────
+
+const detail = {
+  id: 1,
+  author_id: 7,
+  title: "Islande",
+  summary: "Road-trip",
+  cover_path: null,
+  visibility: "private",
+  created_at: new Date("2026-01-01"),
+  updated_at: new Date("2026-02-01"),
+  author: "Alice",
+};
+
+describe("canSee", () => {
+  it("un carnet privé n'est visible que par son autrice", () => {
+    expect(canSee(detail, 7)).toBe(true);
+    expect(canSee(detail, 8)).toBe(false);
+    expect(canSee(detail, undefined)).toBe(false);
+  });
+  it("un carnet public est visible par tous", () => {
+    const pub = { ...detail, visibility: "public" };
+    expect(canSee(pub, undefined)).toBe(true);
+    expect(canSee(pub, 8)).toBe(true);
+  });
+});
+
+describe("getJourney / listSteps / listComments", () => {
+  it("joint l'auteur et renvoie undefined si absent", async () => {
+    const calls: string[] = [];
+    const found = await getJourney(executorOf([[detail]], calls), 1);
+    expect(calls[0]).toContain('INNER JOIN "users" ON "journeys"."author_id" = "users"."id"');
+    expect(found?.author).toBe("Alice");
+    const missing = await getJourney(executorOf([[]]), 99);
+    expect(missing).toBeUndefined();
+  });
+
+  it("trie les étapes par position", async () => {
+    const calls: string[] = [];
+    await listSteps(executorOf([[]], calls), 1);
+    expect(calls[0]).toContain('ORDER BY "steps"."position" ASC');
+    expect(calls[0]).toContain('"steps"."journey_id" = $1');
+  });
+
+  it("ne liste que les commentaires non supprimés, 20 premiers", async () => {
+    const calls: string[] = [];
+    await listComments(executorOf([[]], calls), 1);
+    expect(calls[0]).toContain('"comments"."deleted_at" IS NULL');
+    expect(calls[0]).toContain("LIMIT $2");
+    expect(calls[0]).toContain('ORDER BY "comments"."created_at" ASC');
+  });
+});
+
+// ─── JRN-05 : droits de la propriétaire ─────────────────────────────────────
+
+describe("updateJourney / deleteJourney", () => {
+  it("met à jour uniquement les champs fournis, avec updated_at", async () => {
+    const calls: string[] = [];
+    const values: unknown[][] = [];
+    const executor: Executor = {
+      async query(text: string, v: readonly unknown[]) {
+        calls.push(text);
+        values.push([...v]);
+        return { rows: [] };
+      },
+    };
+    await updateJourney(executor, 1, { title: "Nouveau" });
+    expect(calls[0]).toContain('UPDATE "journeys" SET');
+    expect(calls[0]).toContain('"updated_at" = $2');
+    expect(calls[0]).toContain('WHERE "journeys"."id" = $3');
+    expect(values[0]?.[0]).toBe("Nouveau");
+    await deleteJourney(executor, 1);
+    expect(calls[1]).toContain('DELETE FROM "journeys" WHERE "journeys"."id" = $1');
+  });
+});
+
+describe("removeJourneyFiles", () => {
+  it("supprime les fichiers liés une seule fois et ignore les chemins absents", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "carnet-journey-files-"));
+    const cover = join(directory, "cover.png");
+    await writeFile(cover, "cover");
+
+    try {
+      await removeJourneyFiles(
+        ["cover.png", "cover.png", null, "already-removed.png"],
+        directory,
+      );
+      await expect(readFile(cover)).rejects.toMatchObject({ code: "ENOENT" });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("présentation du détail", () => {
+  const step = {
+    id: 9,
+    title: "Cascade",
+    description: "Seljalandsfoss",
+    photo_path: "u/step.jpg",
+    position: 2,
+    happened_on: new Date("2026-01-03"),
+  };
+  const comment = {
+    id: 5,
+    content: "Magnifique !",
+    created_at: new Date("2026-01-04"),
+    author: "Bob",
+  };
+
+  it("v1 : carnet, auteur, étapes, nombre de commentaires", () => {
+    const d = detailV1(detail, [step], 12);
+    expect(d).toMatchObject({
+      id: 1, author: "Alice", commentCount: 12, coverUrl: null,
+    });
+    expect(d.steps[0]).toMatchObject({ position: 2, title: "Cascade" });
+    expect("comments" in d).toBe(false);
+    expect("updatedAt" in d).toBe(false);
+  });
+
+  it("v2 : ajoute commentaires et updatedAt", () => {
+    const d = detailV2(detail, [step], [comment], 12);
+    expect(d.comments[0]).toMatchObject({ author: "Bob", content: "Magnifique !" });
+    expect(d.commentCount).toBe(12);
+    expect("updatedAt" in d).toBe(true);
+  });
+});
+
+// ─── JRN-03 : création avec couverture ──────────────────────────────────────
+
+describe("createJourney", () => {
+  it("insère le carnet avec author_id du jeton, pas du corps", async () => {
+    const calls: { text: string; values: readonly unknown[] }[] = [];
+    const executor: Executor = {
+      async query(text: string, values: readonly unknown[]) {
+        calls.push({ text, values });
+        return calls.length === 1 ? { rows: [{ id: 42 }] } : { rows: [] };
+      },
+    };
+    const { createJourney } = await import("../../../apps/api/src/journeys/repo.ts");
+    const id = await createJourney(executor, 7, {
+      title: "Islande",
+      summary: "Road-trip",
+      visibility: "public",
+      cover_path: "u/cover.jpg",
+      tags: ["été", "nord"],
+    });
+    expect(id).toBe(42);
+    expect(calls[0]?.text).toContain(
+      'INSERT INTO "journeys" ("author_id", "title", "summary", "visibility", "cover_path")',
+    );
+    expect(calls[0]?.values[0]).toBe(7);
+    expect(calls[0]?.text).toContain('RETURNING "id"');
+    // Un tag = une ligne dans journey_tags, dans le même contexte.
+    expect(calls[1]?.text).toContain('INSERT INTO "journey_tags" ("journey_id", "tag")');
+    expect(calls[1]?.values).toEqual([42, "été"]);
+    expect(calls[2]?.values).toEqual([42, "nord"]);
+  });
+
+  it("omet cover_path quand aucune couverture n'est fournie", async () => {
+    const calls: string[] = [];
+    const executor: Executor = {
+      async query(text: string) {
+        calls.push(text);
+        return calls.length === 1 ? { rows: [{ id: 1 }] } : { rows: [] };
+      },
+    };
+    const { createJourney } = await import("../../../apps/api/src/journeys/repo.ts");
+    await createJourney(executor, 7, {
+      title: "t", summary: "", visibility: "private", tags: [],
+    });
+    expect(calls[0]).not.toContain("cover_path");
   });
 });

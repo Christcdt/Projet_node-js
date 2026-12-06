@@ -1,7 +1,34 @@
-# Initialiser et vérifier le projet
+# Carnet de voyage — framework Node.js maison
+
+API d'un carnet de voyage construite sur un framework HTTP écrit from scratch
+(TypeScript strict, sans Express). Le dépôt est un monorepo :
+
+- `packages/framework/` — le framework : routage versionné, middlewares, validation, Query Builder PostgreSQL, fichiers, auth JWT.
+- `apps/api/` — l'application métier : configuration, routes, migrations SQL dans `apps/api/migrations/`.
+
+## Prérequis
+
+- **Node.js ≥ 20** et **PostgreSQL** en local (ou le `docker-compose.yml` du dépôt, qui fournit une base).
+
+## Démarrer en local
 
 ```bash
-npm install
+npm install                      # installe les dépendances (workspaces)
+cp .env.example .env             # puis remplir DATABASE_URL et JWT_SECRET
+npm run dev                      # lance l'API en watch ; les migrations SQL s'appliquent au démarrage
+```
+
+`DATABASE_URL` pointe vers ta base locale, par exemple `postgres://user:mdp@localhost:5432/carnet`.
+Les données de démonstration (comptes de test) se chargent avec `npx tsx apps/api/src/seed.ts`.
+
+Endpoints exposés : `GET /health` (non versionné) puis `GET /v1/journeys`, `GET /v1|v2/journeys/{id}`, `POST /v1/journeys`, `PATCH|DELETE /v1/journeys/{id}`. Les routes protégées attendent `Authorization: Bearer <jeton>`.
+
+## Vérifier son travail
+
+```bash
+npm run typecheck   # contrôle TypeScript strict, doit être propre
+npm test            # la suite complète ; la couverture doit rester à 100 % (seuil bloquant)
+npm run check       # typecheck + tests + build, avant d'ouvrir une PR
 ```
 
 # Workflow
@@ -86,3 +113,11 @@ Le budget prévisionnel TTC est donc de `4,57 € × nombre de mois facturés + 
 6. Tester le redémarrage complet : noter un carnet et un téléversement existants, lancer `sudo reboot`, puis vérifier à nouveau `/health` en HTTPS et la présence de ces données. Elles doivent rester disponibles sans commande manuelle de redémarrage des services. Docker redémarre les trois services grâce à `restart: unless-stopped`.
 
 À compléter après provisionnement : fournisseur et référence du VPS, domaine retenu, IP publique, date d'achat, date d'échéance après la soutenance, coût réellement payé et date du rappel de renouvellement. Le redémarrage et la conservation des données restent à vérifier sur le serveur réel.
+
+## Règles métier
+
+### Visibilité des carnets (JRN-04, JRN-05)
+
+- Un carnet **privé d'une autre personne** répond **404** sur tous ses endpoints (`GET`, `PATCH`, `DELETE`), comme un carnet inexistant : l'API ne fuite jamais l'existence d'un carnet privé.
+- Un carnet **visible mais dont je ne suis pas l'autrice** répond **403** sur `PATCH` et `DELETE` (modification/suppression réservées à la propriétaire).
+- La propriétaire obtient **204** après une mise à jour ou une suppression réussie.
