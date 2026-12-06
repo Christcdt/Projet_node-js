@@ -6,12 +6,18 @@ import type { Executor } from "../src/query/connection.ts";
 import { createDb } from "../src/query/db.ts";
 import {
   canSee,
+  countComments,
+  createComment,
   deleteJourney,
+  findActiveComment,
+  findReadable,
   getJourney,
   listComments,
+  listJourneyComments,
   listJourneys,
   listSteps,
   updateJourney,
+  softDeleteComment,
 } from "../../../apps/api/src/journeys/repo.ts";
 import {
   detailV1,
@@ -21,6 +27,7 @@ import {
 } from "../../../apps/api/src/journeys/present.ts";
 import { removeJourneyFiles } from "../../../apps/api/src/journeys/files.ts";
 import { addStep, moveStep } from "../../../apps/api/src/journeys/steps.ts";
+import { escapeHtml, renderCommentsHtml } from "../../../apps/api/src/html.ts";
 
 const row = {
   id: 1,
@@ -176,6 +183,97 @@ describe("canSee", () => {
     const pub = { ...detail, visibility: "public" };
     expect(canSee(pub, undefined)).toBe(true);
     expect(canSee(pub, 8)).toBe(true);
+  });
+});
+
+describe("findReadable", () => {
+  it("renvoie 404 pour un carnet privé non lisible", async () => {
+    await expect(findReadable(executorOf([[detail]]), 1, 8))
+      .rejects.toMatchObject({ status: 404, code: "JOURNEY_NOT_FOUND" });
+  });
+});
+
+describe("comments", () => {
+  it("échappe le texte HTML sans modifier le texte stocké", async () => {
+    const raw = "<script>alert('x')</script> & \"y\"";
+    expect(escapeHtml(raw)).toBe("&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt; &amp; &quot;y&quot;");
+    expect(renderCommentsHtml([{ author: "<b>Alice</b>", content: raw }]))
+      .toContain("&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt;");
+
+    const calls: { text: string; values: readonly unknown[] }[] = [];
+    const executor: Executor = {
+      async query(text, values) {
+        calls.push({ text, values });
+        return { rows: [{ id: 21 }] };
+      },
+    };
+    expect(await createComment(executor, 3, 7, raw)).toBe(21);
+    expect(calls[0]?.values).toEqual([3, 7, raw]);
+  });
+
+  it("liste les commentaires actifs avec auteur, ordre, limite, offset et total", async () => {
+    const calls: { text: string; values: readonly unknown[] }[] = [];
+    const executor: Executor = {
+      async query(text, values) {
+        calls.push({ text, values });
+        return { rows: [{
+          id: 2,
+          journey_id: 3,
+          author_id: 7,
+          content: "Texte brut",
+          created_at: new Date("2026-03-01"),
+          author_name: "Alice",
+          total: 9,
+        }] };
+      },
+    };
+    const result = await listJourneyComments(executor, 3, 2, 5);
+    expect(result.total).toBe(9);
+    expect(result.rows[0]?.author_name).toBe("Alice");
+    expect(calls[0]?.text).toContain('"comments"."deleted_at" IS NULL');
+    expect(calls[0]?.text).toContain('ORDER BY "comments"."created_at" ASC');
+    expect(calls[0]?.text).toContain('COUNT(*) OVER() AS "total"');
+    expect(calls[0]?.values).toEqual([3, 5, 5]);
+  });
+
+  it("retourne le total même quand la page demandée est vide", async () => {
+    const calls: string[] = [];
+    const result = await listJourneyComments(
+      executorOf([[], [{ comment_count: 7 }]], calls),
+      3,
+      5,
+      10,
+    );
+    expect(result).toEqual({ rows: [], total: 7 });
+    expect(calls).toHaveLength(2);
+  });
+
+  it("ignore les commentaires déjà supprimés et pose deleted_at", async () => {
+    const calls: { text: string; values: readonly unknown[] }[] = [];
+    const executor: Executor = {
+      async query(text, values) {
+        calls.push({ text, values });
+        return { rows: calls.length === 1
+          ? [{ id: 4, journey_id: 3, author_id: 7 }]
+          : [] };
+      },
+    };
+    expect(await findActiveComment(executor, 4)).toMatchObject({ journey_id: 3, author_id: 7 });
+    await softDeleteComment(executor, 4);
+    expect(calls[0]?.text).toContain('"comments"."deleted_at" IS NULL');
+    expect(calls[1]?.text).toContain('"deleted_at" = $1');
+    expect(calls[1]?.text).toContain('"comments"."deleted_at" IS NULL');
+  });
+
+  it("ne compte pas les commentaires supprimés", async () => {
+    const calls: string[] = [];
+    const total = await countComments(
+      executorOf([[{ comment_count: 2 }]], calls),
+      3,
+    );
+    expect(total).toBe(2);
+    expect(calls[0]).toContain('SELECT COUNT("comments"."id")');
+    expect(calls[0]).toContain('"comments"."deleted_at" IS NULL');
   });
 });
 

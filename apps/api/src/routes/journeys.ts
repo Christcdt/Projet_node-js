@@ -15,11 +15,10 @@ import { auth, optionalAuth } from "@carnet/framework/middlewares";
 import { database } from "../kernel.ts";
 import { users } from "../db/tables.ts";
 import {
-  canSee,
   countComments,
   createJourney,
   deleteJourney,
-  getJourney,
+  findReadable,
   listComments,
   listJourneys,
   listSteps,
@@ -135,13 +134,8 @@ const journeyIdOf = (ctx: Context): number => {
 // sont indistinguables, pour ne pas fuiter l'existence d'un privé.
 const requireVisibleJourney = async (
   ctx: Context,
-): Promise<Awaited<ReturnType<typeof getJourney>> & object> => {
-  const journey = await getJourney(database.executor(), journeyIdOf(ctx));
-  if (journey === undefined || !canSee(journey, ctx.user?.id)) {
-    throw new HttpError(404, "JOURNEY_NOT_FOUND", "Carnet introuvable");
-  }
-  return journey;
-};
+): ReturnType<typeof findReadable> =>
+  findReadable(database.executor(), journeyIdOf(ctx), ctx.user?.id);
 
 const show = (version: "v1" | "v2") => async (ctx: Context) => {
   const journey = await requireVisibleJourney(ctx);
