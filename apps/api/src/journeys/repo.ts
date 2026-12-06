@@ -1,5 +1,6 @@
 import {
   deleteFrom,
+  insertInto,
   select,
   update,
   type Executor,
@@ -322,4 +323,46 @@ export const deleteJourney = async (
   id: number,
 ): Promise<void> => {
   await deleteFrom(journeys).where("id", "=", id).execute(executor);
+};
+
+// ─── JRN-03 : création d'un carnet avec couverture ──────────────────────────
+
+const insertedRow = v.object({ id: v.int({ coerce: true }) });
+
+export type NewJourney = Readonly<{
+  title: string;
+  summary: string;
+  visibility: "public" | "private";
+  cover_path?: string;
+  tags: readonly string[];
+}>;
+
+// À appeler dans database.transaction() : le carnet et ses tags sont
+// insérés ensemble ou rien. author_id vient de ctx.user.id, jamais du corps.
+export const createJourney = async (
+  executor: Executor,
+  authorId: number,
+  input: NewJourney,
+): Promise<number> => {
+  const { rows } = await insertInto(journeys)
+    .values({
+      author_id: authorId,
+      title: input.title,
+      summary: input.summary,
+      visibility: input.visibility,
+      ...(input.cover_path === undefined ? {} : { cover_path: input.cover_path }),
+    })
+    .returning("id")
+    .execute(executor);
+  const first = rows[0];
+  if (first === undefined) {
+    throw new Error("INSERT journeys sans ligne retournée");
+  }
+  const id = insertedRow.parse(first).id;
+  for (const tag of input.tags) {
+    await insertInto(journeyTags)
+      .values({ journey_id: id, tag })
+      .execute(executor);
+  }
+  return id;
 };

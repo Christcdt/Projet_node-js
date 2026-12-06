@@ -9,7 +9,7 @@ export type MultipartPart = Readonly<{
 }>;
 
 export type MultipartBody = Readonly<{
-  fields: Readonly<Record<string, string>>;
+  fields: Readonly<Record<string, string | readonly string[]>>;
   parts: readonly MultipartPart[];
 }>;
 
@@ -65,7 +65,7 @@ function parsePart(part: Buffer): MultipartPart | undefined {
 export function parseMultipart(body: Buffer, boundary: string): MultipartBody {
   const delimiter = Buffer.from(`--${boundary}`);
   const parts: MultipartPart[] = [];
-  const fields: Record<string, string> = {};
+  const fields: Record<string, string | readonly string[]> = {};
 
   let cursor = body.indexOf(delimiter);
   if (cursor === -1) {
@@ -82,7 +82,15 @@ export function parseMultipart(body: Buffer, boundary: string): MultipartBody {
     const part = parsePart(body.subarray(cursor, next));
     if (part !== undefined) {
       if (part.filename === undefined) {
-        fields[part.name] = part.content.toString("utf8");
+        const value = part.content.toString("utf8");
+        const previous = fields[part.name];
+        if (previous === undefined) {
+          fields[part.name] = value;
+        } else if (typeof previous === "string") {
+          fields[part.name] = [previous, value];
+        } else {
+          fields[part.name] = [...previous, value];
+        }
       } else {
         parts.push(part);
       }

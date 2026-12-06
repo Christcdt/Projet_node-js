@@ -1,9 +1,12 @@
 import {
+  created,
   HttpError,
   json,
   noContent,
   Route,
   type Context,
+  type Controller,
+  type Infer,
   v,
 } from "@carnet/framework";
 import { auth, optionalAuth } from "@carnet/framework/middlewares";
@@ -11,6 +14,7 @@ import { database } from "../kernel.ts";
 import {
   canSee,
   countComments,
+  createJourney,
   deleteJourney,
   getJourney,
   listComments,
@@ -139,4 +143,56 @@ Route.group({ middleware: [auth()] }, () => {
     await deleteJourney(database.executor(), journey.id);
     return noContent();
   }).name("journeys.destroy");
+});
+
+// ─── JRN-03 : création d'un carnet avec couverture ──────────────────────────
+
+const tagsSchema = v.schema<readonly string[]>((input, path) => {
+  const values = input === undefined ? [] : Array.isArray(input) ? input : [input];
+  const tags: string[] = [];
+  for (const value of values) {
+    if (typeof value !== "string") {
+      return v.fail(path, "type", "doit être une chaîne ou une liste de chaînes");
+    }
+    tags.push(
+      ...value
+        .split(",")
+        .map((tag) => tag.trim())
+        .filter((tag) => tag.length > 0),
+    );
+  }
+  return { ok: true, value: tags };
+});
+
+const createSchema = v.object({
+  title: v.string({ min: 1, max: 200 }),
+  summary: v.withDefault(v.string({ max: 2000 }), ""),
+  visibility: v.withDefault(v.oneOf(["public", "private"] as const), "private"),
+  tags: v.withDefault(tagsSchema, []),
+});
+
+const store: Controller<{}, Infer<typeof createSchema>> = async (ctx) => {
+  const cover = ctx.files["cover"];
+  const userId = ctx.user?.id;
+  if (userId === undefined) {
+    throw new HttpError(401, "UNAUTHENTICATED", "Authentification requise");
+  }
+  const id = await database.transaction((tx) =>
+    createJourney(tx, userId, {
+      title: ctx.body.title,
+      summary: ctx.body.summary,
+      visibility: ctx.body.visibility,
+      tags: ctx.body.tags,
+      ...(cover === undefined ? {} : { cover_path: cover.name }),
+    }),
+  );
+  return created({ id }, ctx.url("journeys.show", { journeyId: id }));
+};
+
+Route.group({ middleware: [auth()] }, () => {
+  Route.post("/journeys", store, {
+    upload: { field: "cover", required: false },
+    body: createSchema,
+  })
+    .name("journeys.store");
 });

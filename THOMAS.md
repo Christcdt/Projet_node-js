@@ -1,5 +1,15 @@
 # Thomas
 
+## Travail réalisé le 5 décembre 2026 — 4.8
+
+Sur la branche `4.8/creation-avec-couverture` (chaînée sur 4.5), j'ai livré la création d'un carnet avec couverture (JRN-03) :
+
+- `journeys/repo.ts` : `createJourney(executor, authorId, input)` — INSERT du carnet avec `author_id` provenant du jeton (jamais du corps), `RETURNING id`, puis un INSERT par tag dans `journey_tags`, le tout dans `database.transaction()`.
+- `routes/journeys.ts` : `POST /v1/journeys` sous `auth()` avec `upload: { field: "cover" }`. Le schéma ne conserve que `title`, `summary`, `visibility`, `tags` — un `authorId` envoyé dans le corps disparaît au nettoyage. Image refusée → 415 (signature d'octets, avant toute écriture), champs invalides → 422 avant l'INSERT. Réponse `201` + en-tête `Location` vers `ctx.url("journeys.show", { journeyId })`.
+- `cover` reste optionnelle : `cover_path` est omis de l'INSERT quand aucun fichier n'est joint ; le fichier téléversé est nettoyé si la validation ou l'écriture échoue.
+
+Les tests vérifient le SQL de l'INSERT (colonnes, `RETURNING id`, `author_id` du jeton), l'omission de `cover_path` sans couverture et les INSERT de tags. `npm run typecheck` et `npm test` passent avec une couverture à 100 %.
+
 ## Travail réalisé le 5 décembre 2026 — 4.5
 
 Sur la branche `4.5/consultation-et-droits-proprietaire` (chaînée sur 4.3), j'ai livré la consultation d'un carnet et les droits de la propriétaire (JRN-04, JRN-05) :

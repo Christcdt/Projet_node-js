@@ -10,7 +10,10 @@ export type UploadOptions = Readonly<{
   required?: boolean;
 }>;
 
-export const upload = (options: UploadOptions): Middleware => {
+export const upload = (
+  options: UploadOptions,
+  validateBody?: (body: unknown) => unknown,
+): Middleware => {
   return async (ctx, next) => {
     const contentType = ctx.headers["content-type"] ?? "";
     const boundary = extractBoundary(contentType);
@@ -30,11 +33,17 @@ export const upload = (options: UploadOptions): Middleware => {
           ],
         );
       }
-      return next();
+      return next(
+        validateBody === undefined ? undefined : { body: validateBody(ctx.body) },
+      );
     }
 
     const raw = await readBody(ctx.raw.body, ctx.config.uploads.maxBytes);
     const parsed = parseMultipart(raw, boundary);
+    // Validate text fields before writing any uploaded file to disk.
+    const body = validateBody === undefined
+      ? parsed.fields
+      : validateBody(parsed.fields);
 
     const files: Record<string, StoredFile> = {};
     const stored: StoredFile[] = [];
@@ -75,7 +84,7 @@ export const upload = (options: UploadOptions): Middleware => {
         );
       }
 
-      response = await next({ body: parsed.fields, files });
+      response = await next({ body, files });
     } catch (error: unknown) {
       try {
         await cleanup();
