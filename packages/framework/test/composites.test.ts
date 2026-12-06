@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { array, object, oneOf, optional, withDefault } from "../../framework/src/validation/composites.ts";
+import { array, nullable, object, oneOf, optional, withDefault } from "../../framework/src/validation/composites.ts";
 import { string } from "../../framework/src/validation/scalars.ts";
 import type { Infer, Result } from "../../framework/src/validation/core.ts";
 
@@ -100,5 +100,14 @@ describe("oneOf", () => {
     expect(s.parse("public")).toBe("public");
     expect(problems(s.safeParse("secret"))).toEqual([":oneOf"]);
     expect(problems(s.safeParse(12))).toEqual([":oneOf"]);
+  });
+});
+describe("nullable", () => {
+  it("accepte null et la valeur interne, refuse le reste", () => {
+    const s = nullable(string());
+    expect(s.parse(null)).toBeNull();
+    expect(s.parse("a")).toBe("a");
+    expect(problems(s.safeParse(12))).toEqual([":type"]);
+    expect(problems(s.safeParse(undefined))).toEqual([":type"]);
   });
 });
