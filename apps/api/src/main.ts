@@ -1,5 +1,6 @@
 import { kernel } from "./kernel.ts";
 import "./routes/system.ts";
+import "./routes/auth.ts";
 
 try {
   await kernel.boot();
