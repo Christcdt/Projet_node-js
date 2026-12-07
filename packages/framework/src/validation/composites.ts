@@ -25,6 +25,11 @@ export const object = <S extends Shape>(shape: S): Schema<Output<S>> =>
     return issues.length > 0 ? { ok: false, issues } : { ok: true, value: out as Output<S> };
   });
 
+export const nullable = <T>(inner: Schema<T>): Schema<T | null> =>
+  schema<T | null>((input, path) =>
+    input === null ? { ok: true, value: null } : inner.run(input, path),
+  );
+
 export const optional = <T>(inner: Schema<T>): Schema<T | undefined> =>
   schema<T | undefined>((input, path) =>
     input === undefined ? { ok: true, value: undefined } : inner.run(input, path),

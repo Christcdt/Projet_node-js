@@ -74,6 +74,7 @@ export { writeResponse } from "./kernel/node-adapter.ts";
 
 export { ValidationError } from "./validation/errors.ts";
 export * as v from "./validation/index.ts";
+export type { Infer, Issue, Result, Schema } from "./validation/core.ts";
 export { deleteFrom, increment, insertInto, update } from "./query/write.ts";
 export type { DeleteBuilder, InsertBuilder, UpdateBuilder } from "./query/write.ts";
 export * from "./auth/token.ts";

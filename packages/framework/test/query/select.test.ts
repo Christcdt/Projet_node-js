@@ -27,6 +27,14 @@ describe("QB-02 : SELECT Builder", () => {
     expect(values).toEqual(["public", 20, 40]);
   });
 
+  test("ajoute le verrou FOR UPDATE à la requête", () => {
+    const { text } = select(journeys, ["id"])
+      .where("id", "=", 7)
+      .forUpdate()
+      .toSQL();
+    expect(text).toBe('SELECT "id" FROM "journeys" WHERE "journeys"."id" = $1 FOR UPDATE');
+  });
+
   // ✅ AJOUT : couvre les arguments par défaut (dir = "asc")
   test("génère un SQL avec tri ascendant par défaut", () => {
     const { text } = select(journeys, ["id"])

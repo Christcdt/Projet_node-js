@@ -1,3 +1,4 @@
+export { auth, optionalAuth, role } from "./middleware/auth.ts";
 export { body, readBody } from "./middleware/body.ts";
 export { compression, negotiate } from "./middleware/compression.ts";
 export { cors } from "./middleware/cors.ts";

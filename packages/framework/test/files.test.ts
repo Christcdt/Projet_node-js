@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { Buffer } from "node:buffer";
 import { Readable } from "node:stream";
-import { symlink, writeFile, mkdir, readFile, rm } from "node:fs/promises";
+import { symlink, writeFile, mkdir, readFile, readdir, rm } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { tmpdir } from "node:os";
 import {
@@ -18,11 +18,14 @@ import { serveFile, typeFromExt } from "../src/files/serve.ts";
 import { upload } from "../src/middleware/upload.ts";
 import { compose } from "../src/middleware/compose.ts";
 import { HttpError } from "../src/http/errors.ts";
-import type { Context } from "../src/http/types.ts";
+import type { Context, Controller } from "../src/http/types.ts";
 import { currentUploadDir } from "./helpers/context.js";
 import { Route } from "../src/routing/route.ts";
 import { createRouteTree } from "../src/routing/tree.ts";
 import { resolve } from "../src/routing/resolve.ts";
+import { array, object, withDefault } from "../src/validation/composites.ts";
+import type { Infer } from "../src/validation/core.ts";
+import { string } from "../src/validation/scalars.ts";
 
 const uploads = () => ({
   dir: currentUploadDir(),
@@ -444,6 +447,96 @@ test("upload keeps the first file when the field is repeated", async () => {
   await handler(uploadCtx("multipart/form-data; boundary=B", body));
   expect(received?.["cover"]?.type).toBe("image/png");
   expect(received?.["other"]).toBeUndefined();
+});
+
+test("route body schema accepts repeated multipart tags and keeps their order", async () => {
+  const bodySchema = object({
+    title: string({ min: 1 }),
+    tags: withDefault(array(string()), []),
+  });
+  let received: {
+    body: Infer<typeof bodySchema>;
+    cover: string | undefined;
+  } | undefined;
+  const controller: Controller<{}, Infer<typeof bodySchema>> = ({ body, files }) => {
+    received = { body, cover: files["cover"]?.name };
+    return passthrough();
+  };
+  const body = multipartBody([
+    { name: "title", content: "Lisbonne" },
+    { name: "tags", content: "été" },
+    { name: "tags", content: "nord" },
+    { name: "tags", content: "ville" },
+    { name: "cover", filename: "cover.png", content: PNG },
+  ]);
+  Route.post("/journeys", controller, {
+    upload: { field: "cover", required: false },
+    body: bodySchema,
+  });
+  const route = Route.freeze({ defaultVersion: 1 }).routes[0];
+  if (!route) throw new Error("route absente de la table");
+
+  try {
+    await compose(route.middleware, route.controller)(
+      uploadCtx("multipart/form-data; boundary=B", body),
+    );
+    expect(received?.body).toEqual({ title: "Lisbonne", tags: ["été", "nord", "ville"] });
+    expect(received?.cover).toMatch(/\.png$/);
+    expect((await readFile(join(currentUploadDir(), received!.cover!))).equals(PNG)).toBe(true);
+  } finally {
+    if (received?.cover !== undefined) {
+      await rm(join(currentUploadDir(), received.cover), { force: true });
+    }
+  }
+});
+
+test("route body schema rejects invalid fields before storing the cover", async () => {
+  const bodySchema = object({ title: string({ min: 1 }) });
+  let called = false;
+  const controller: Controller<{}, Infer<typeof bodySchema>> = () => {
+    called = true;
+    return passthrough();
+  };
+  const body = multipartBody([
+    { name: "title", content: "" },
+    { name: "cover", filename: "cover.png", content: PNG },
+  ]);
+  Route.post("/journeys", controller, {
+    upload: { field: "cover", required: false },
+    body: bodySchema,
+  });
+  const route = Route.freeze({ defaultVersion: 1 }).routes[0];
+  if (!route) throw new Error("route absente de la table");
+
+  await expect(
+    compose(route.middleware, route.controller)(
+      uploadCtx("multipart/form-data; boundary=B", body),
+    ),
+  ).rejects.toMatchObject({ status: 422 });
+  expect(called).toBe(false);
+  expect(await readdir(currentUploadDir())).toEqual([]);
+});
+
+test("route body schema validates requests when the optional file is absent", async () => {
+  const bodySchema = object({ title: string({ min: 1 }) });
+  let received: Infer<typeof bodySchema> | undefined;
+  const controller: Controller<{}, Infer<typeof bodySchema>> = ({ body }) => {
+    received = body;
+    return passthrough();
+  };
+  Route.post("/journeys", controller, {
+    upload: { field: "cover", required: false },
+    body: bodySchema,
+  });
+  const route = Route.freeze({ defaultVersion: 1 }).routes[0];
+  if (!route) throw new Error("route absente de la table");
+  const request = {
+    ...uploadCtx("application/json", Buffer.from("{}")),
+    body: { title: "Rome" },
+  } as unknown as Context;
+
+  await compose(route.middleware, route.controller)(request);
+  expect(received).toEqual({ title: "Rome" });
 });
 
 test("route option upload wires the upload middleware at freeze", () => {
