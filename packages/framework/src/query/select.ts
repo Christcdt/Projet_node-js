@@ -57,6 +57,7 @@ export type SelectBuilder<
     alias: A
   ): SelectBuilder<Name, Cols, Selected, Joined, Aliases | A, Execution>;
   where(col: Ref<Name, Cols, Joined>, op: Operator, value?: unknown): SelectBuilder<Name, Cols, Selected, Joined, Aliases, Execution>;
+  orWhere(col: Ref<Name, Cols, Joined>, op: Operator, value?: unknown): SelectBuilder<Name, Cols, Selected, Joined, Aliases, Execution>;
   groupBy(...columns: readonly Ref<Name, Cols, Joined>[]): SelectBuilder<Name, Cols, Selected, Joined, Aliases, Execution>;
   orderBy(
     col: Ref<Name, Cols, Joined> | Aliases,
@@ -64,6 +65,7 @@ export type SelectBuilder<
   ): SelectBuilder<Name, Cols, Selected, Joined, Aliases, Execution>;
   limit(n: number): SelectBuilder<Name, Cols, Selected, Joined, Aliases, Execution>;
   offset(n: number): SelectBuilder<Name, Cols, Selected, Joined, Aliases, Execution>;
+  forUpdate(): SelectBuilder<Name, Cols, Selected, Joined, Aliases, Execution>;
   withTotal(): SelectBuilder<Name, Cols, Selected, Joined, Aliases | "total", Execution>;
   toSQL(): { text: string; values: readonly unknown[] };
   execute: Execution;
@@ -87,6 +89,7 @@ type BuilderState = Readonly<{
   total: boolean;
   limit: number | undefined;
   offset: number | undefined;
+  forUpdate: boolean;
 }>;
 
 const ALIAS = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -235,6 +238,7 @@ export function select<
         values.push(state.offset);
         text += ` OFFSET $${values.length}`;
       }
+      if (state.forUpdate) text += " FOR UPDATE";
 
       return { text, values };
     };
@@ -288,6 +292,17 @@ export function select<
           conditions: [...state.conditions, { ref, op, value: snapshotValue(value) }],
         }, makeExecute);
       },
+      orWhere(col, op, value) {
+        const ref = sqlOf(resolve(state.tables, col));
+        assertOperator(op);
+        return makeBuilder<J, A, E>({
+          ...state,
+          conditions: [
+            ...state.conditions,
+            { ref, op, value: snapshotValue(value), or: true },
+          ],
+        }, makeExecute);
+      },
       groupBy(...refs) {
         const added = refs.map((ref) => sqlOf(resolve(state.tables, ref)));
         return makeBuilder<J, A, E>({ ...state, groups: [...state.groups, ...added] }, makeExecute);
@@ -308,6 +323,9 @@ export function select<
       offset(n) {
         if (!Number.isSafeInteger(n) || n < 0) throw new QueryError("offset invalide");
         return makeBuilder<J, A, E>({ ...state, offset: n }, makeExecute);
+      },
+      forUpdate() {
+        return makeBuilder<J, A, E>({ ...state, forUpdate: true }, makeExecute);
       },
       withTotal() {
         assertAlias(state, "total");
@@ -335,5 +353,6 @@ export function select<
     total: false,
     limit: undefined,
     offset: undefined,
+    forUpdate: false,
   }, executeFor);
 }
