@@ -42,6 +42,7 @@ type RouteDraft = {
   path: string;
   controller: Controller;
   opts: RouteOptions;
+  validateBody: ((body: unknown) => unknown) | undefined;
   groups: readonly GroupOptions[];
   name: string | undefined;
 };
@@ -58,12 +59,14 @@ function add(
   path: string,
   controller: Controller,
   opts: RouteOptions = {},
+  validateBody?: (body: unknown) => unknown,
 ): RouteBuilder {
   const draft: RouteDraft = {
     method,
     path,
     controller,
     opts,
+    validateBody,
     groups: [...groups],
     name: undefined,
   };
@@ -121,7 +124,7 @@ function buildTable(
         ...draft.groups.flatMap((g) => g.middleware ?? []),
         ...(draft.opts.upload === undefined
           ? []
-          : [uploadMiddleware(draft.opts.upload)]),
+          : [uploadMiddleware(draft.opts.upload, draft.validateBody)]),
         ...(draft.opts.middleware ?? []),
       ],
       controller: draft.controller,
@@ -178,7 +181,15 @@ function declareWithBody(method: BodyMethod): DeclareWithBody {
   ): RouteBuilder {
     const schema = opts?.body;
     // Sans schéma, seule la surcharge 1 est possible : B vaut alors `unknown`.
-    return add(method, path, schema === undefined ? (controller as Controller) : withBody(schema, controller), opts);
+    const validateBody = schema === undefined
+      ? undefined
+      : (body: unknown): unknown => schema.parse(body);
+    const routeController = schema === undefined
+      ? controller as Controller
+      : opts?.upload === undefined
+        ? withBody(schema, controller)
+        : controller as Controller;
+    return add(method, path, routeController, opts, validateBody);
   }
   return declare;
 }
