@@ -1,5 +1,5 @@
-import { createKernel } from "@carnet/framework";
-import { database } from "./database.ts";
+import { createKernel, postgres} from "@carnet/framework";
+import { database as dbConfig} from "./database.ts";
 import { fileURLToPath } from "node:url";
 import {
   body,
