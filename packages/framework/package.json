@@ -12,7 +12,9 @@
   },
   "exports": {
     ".": "./src/index.ts",
-    "./middlewares": "./src/middlewares.ts"
+    "./middlewares": "./src/middlewares.ts",
+    "./validation": "./src/validation/index.ts",
+    "./query": "./src/query/index.ts"
   },
   "dependencies": {
     "pg": "^8.23.1"
