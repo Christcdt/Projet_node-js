@@ -60,7 +60,7 @@ export const array = <T>(item: Schema<T>, rules: { min?: number; max?: number } 
     return issues.length > 0 ? { ok: false, issues } : { ok: true, value: out };
   });
 
-export const oneOf = <V extends string>(values: readonly V[]): Schema<V> =>
+export const oneOf = <const V extends string>(values: readonly V[]): Schema<V> =>
   schema<V>((input, path) => {
     const found = values.find((v) => v === input);
     return found === undefined

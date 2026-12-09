@@ -34,6 +34,6 @@ export function verifyToken(token: string, secret: string): AuthUser {
 
   return { 
   id: claims.value.sub, 
-  role: claims.value.role as "user" | "admin" 
+  role: claims.value.role 
 }
 }
