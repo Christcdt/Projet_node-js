@@ -1,9 +1,8 @@
 import type { Controller } from "@carnet/framework";
-import { json, noContent, HttpError, serveFile } from "@carnet/framework";
+import { json, noContent, HttpError, safeJoin, update as updateTable } from "@carnet/framework";
 import * as v from "@carnet/framework/validation";
 import { unlink } from "node:fs/promises";
-import { join } from "node:path";
-import { db } from "../db.ts";
+import { database as db } from "../database.ts";
 import { users } from "../db/tables.ts";
 
 
@@ -12,13 +11,13 @@ const ProfileRow = v.object({
   email: v.string(),
   display_name: v.string(),
   role: v.oneOf(["user", "admin"]),
-  avatar_path: v.optional(v.string()),
+  avatar_path: v.nullable(v.string()),
 });
 
 type Profile = v.Infer<typeof ProfileRow>;
 
 const AvatarRow = v.object({
-  avatar_path: v.optional(v.string()),
+  avatar_path: v.nullable(v.string()),
 });
 
 type Avatar = v.Infer<typeof AvatarRow>;
@@ -62,14 +61,13 @@ export const update: Controller = async ({ user, body }) => {
   const data = body as { displayName: string };
 
   try {
-    // On utilise db.update(users) directement
-    await (db as any).update(users)
-      .set({ 
-        display_name: data.displayName, 
-        updated_at: new Date() 
+    await updateTable(users)
+      .set({
+        display_name: data.displayName,
+        updated_at: new Date()
       })
       .where("id", "=", current.id)
-      .execute();
+      .execute(db);
 
     return noContent();
   } catch (e) {
@@ -95,17 +93,23 @@ export const uploadAvatar: Controller = async ({ user, files, config }) => {
 
     const before = beforeRows[0];
 
-    // On utilise db.update(users)
-    await db.update(users)
-      .set({ 
-        avatar_path: file.name, 
-        updated_at: new Date() 
+    await updateTable(users)
+      .set({
+        avatar_path: file.name,
+        updated_at: new Date()
       })
       .where("id", "=", current.id)
-      .execute();
+      .execute(db);
 
     if (before?.avatar_path) {
-      await unlink(join(config.uploads.dir, before.avatar_path)).catch(() => undefined);
+      // La base pointe déjà sur le nouveau fichier : un échec ici (fichier absent ou
+      // chemin hors du dossier) ne doit pas faire échouer la requête, sinon le
+      // middleware d'upload supprimerait le nouveau fichier.
+      try {
+        await unlink(safeJoin(config.uploads.dir, before.avatar_path));
+      } catch {
+        // ancien fichier laissé en place
+      }
     }
 
     return noContent();
@@ -113,33 +117,5 @@ export const uploadAvatar: Controller = async ({ user, files, config }) => {
     if (e instanceof HttpError) throw e;
     console.error("Erreur DB dans USR-04 (uploadAvatar) :", e);
     throw new HttpError(500, "INTERNAL_ERROR", "Erreur lors de l'upload de l'avatar");
-  }
-};
-
-// --- USR-04 : Lecture de l'avatar (Streaming) ---
-export const avatar: Controller = async (ctx) => {
-  const userId = Number(ctx.params.userId);
-
-  try {
-    const rows = await db.from(users)
-      .select("avatar_path")
-      .where("id", "=", userId)
-      .execute(AvatarRow) as Avatar[];
-
-    const row = rows[0];
-
-    if (!row || !row.avatar_path) {
-      throw new HttpError(404, "NOT_FOUND", "Avatar introuvable");
-    }
-
-    // On injecte le chemin dans "path" pour satisfaire serveFile
-    return serveFile({
-      ...ctx,
-      params: { path: row.avatar_path } 
-    });
-  } catch (e) {
-    if (e instanceof HttpError) throw e;
-    console.error("Erreur DB dans USR-04 (avatar) :", e);
-    throw new HttpError(500, "INTERNAL_ERROR", "Erreur de base de données");
   }
 };

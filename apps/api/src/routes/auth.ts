@@ -21,5 +21,5 @@ Route.group({ prefix: "/me", as: "me.", middleware: [auth()] }, () => {
   }).name("avatar");
 });
 
-// Route publique pour lire l'avatar d'un utilisateur
-Route.get("/users/{userId}/avatar", users.avatar).name("users.avatar");
+// GET /users/{userId}/avatar (nom « users.avatar ») est déjà déclarée dans routes/journeys.ts :
+// la redéclarer ici fait échouer le démarrage (nom de route dupliqué).

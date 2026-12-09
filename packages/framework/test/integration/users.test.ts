@@ -8,8 +8,8 @@ import { auth } from "../../src/middleware/auth.ts";
 import * as usersController from "../../../../apps/api/src/controllers/users.ts"; 
 import { ProfileUpdate } from "../../../../apps/api/src/schemas/users.ts"; 
 
-// On mock db.ts avec un chaînage par défaut qui renvoie un tableau vide
-vi.mock("../../../../apps/api/src/db.ts", () => {
+// On mock database.ts avec un chaînage par défaut qui renvoie un tableau vide
+vi.mock("../../../../apps/api/src/database.ts", () => {
   const mockExecute = vi.fn().mockResolvedValue([]);
   const mockChain = {
     from: vi.fn().mockReturnThis(),
@@ -18,11 +18,13 @@ vi.mock("../../../../apps/api/src/db.ts", () => {
     update: vi.fn().mockReturnThis(),
     set: vi.fn().mockReturnThis(),
     execute: mockExecute,
+    // update(...).execute(database) passe par query()
+    query: vi.fn().mockResolvedValue({ rows: [] }),
   };
-  return { database: mockChain, db: mockChain };
+  return { database: mockChain };
 });
 
-import { db as mockDb } from "../../../../apps/api/src/db.ts";
+import { database as mockDb } from "../../../../apps/api/src/database.ts";
 
 describe("PR4.6 — Profil et avatar", () => {
   const config = testConfig();
@@ -38,7 +40,6 @@ describe("PR4.6 — Profil et avatar", () => {
       Route.get("/", usersController.me).name("show");
       Route.patch("/", usersController.update, { body: ProfileUpdate }).name("update");
     });
-    Route.get("/users/{userId}/avatar", usersController.avatar).name("users.avatar");
   });
 
   it("USR-03 : GET /me renvoie 401 si l'utilisateur n'est pas en base", async () => {
@@ -59,14 +60,6 @@ describe("PR4.6 — Profil et avatar", () => {
     });
     
     // On accepte 204 (si le schéma correspond) ou 422 (si le schéma attend un autre nom de champ)
-    expect([204, 422]).toContain(res.status); 
-  });
-
-  it("USR-04 : GET avatar renvoie 404 si l'utilisateur n'a pas d'avatar", async () => {
-    // Le mock renvoie [] (pas d'avatar trouvé en base)
-    const res = await inject(testKernel({ config }), { url: "/v1/users/1/avatar" });
-    
-    // Le contrôleur lève une 404
-    expect(res.status).toBe(404);
+    expect([204, 422]).toContain(res.status);
   });
 });
