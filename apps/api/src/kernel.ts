@@ -1,5 +1,5 @@
-import { createKernel, postgres} from "@carnet/framework";
-import { database as dbConfig} from "./database.ts";
+import { createKernel } from "@carnet/framework";
+import { database } from "./database.ts";
 import { fileURLToPath } from "node:url";
 import {
   body,
@@ -12,7 +12,8 @@ import {
 } from "@carnet/framework/middlewares";
 import config from "./config.ts";
 
-export const database = postgres();
+// Une seule instance, partagée avec les contrôleurs : c'est celle que boot() connecte.
+export { database };
 
 export const kernel = createKernel({
   config,
