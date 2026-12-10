@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Route, createKernel, createMetrics, signToken, validateConfig } from "@carnet/framework";
 import type { Executor, FrameworkConfig, HttpResponse, Kernel } from "@carnet/framework";
 import { auth, errors, rateLimit, role } from "@carnet/framework/middlewares";
-import { HEALTH_ROUTE, isHealthRoute, systemControllers } from "../src/controllers/system.ts";
+import { HEALTH_ROUTE, METRICS_ROUTE, isSystemRoute, systemControllers } from "../src/controllers/system.ts";
 
 const SECRET = "x".repeat(32);
 
@@ -49,7 +49,7 @@ describe("GET /health", () => {
   });
 });
 
-describe("avec le noyau : /metrics réservé à l'admin, /health hors limite de débit", () => {
+describe("avec le noyau : /metrics réservé à l'admin, /health et /metrics hors limite de débit", () => {
   let kernel: Kernel | undefined;
 
   beforeEach(() => Route.clear());
@@ -62,11 +62,11 @@ describe("avec le noyau : /metrics réservé à l'admin, /health hors limite de 
     const metrics = createMetrics();
     const system = systemControllers(db, metrics);
     Route.get("/health", system.health, { version: false }).name(HEALTH_ROUTE);
-    Route.get("/metrics", system.metrics, { version: false, middleware: [auth(), role("admin")] }).name("system.metrics");
+    Route.get("/metrics", system.metrics, { version: false, middleware: [auth(), role("admin")] }).name(METRICS_ROUTE);
     kernel = createKernel({
       config: testConfig(rateLimitMax),
       metrics,
-      middleware: [errors(() => undefined), rateLimit({ skip: isHealthRoute })],
+      middleware: [errors(() => undefined), rateLimit({ skip: isSystemRoute })],
     });
     return { kernel, metrics };
   };
@@ -92,14 +92,18 @@ describe("avec le noyau : /metrics réservé à l'admin, /health hors limite de 
     expect(dataOf(ok)).toEqual(metrics.snapshot());
   });
 
-  it("une rafale ne bloque jamais /health, alors que /metrics est limité", async () => {
+  it("une rafale épuise le quota des autres routes, mais ne bloque ni /health ni /metrics", async () => {
     const { kernel: k } = boot(upDb, "2");
-    const health: number[] = [];
-    for (let i = 0; i < 6; i++) health.push((await get(k, "/health")).status);
-    expect(health).toEqual([200, 200, 200, 200, 200, 200]);
+    const burst: number[] = [];
+    for (let i = 0; i < 3; i++) burst.push((await get(k, "/v1/missing")).status);
+    expect(burst).toEqual([404, 404, 429]);
+
     const admin = tokenFor("admin");
-    const metrics = [(await get(k, "/metrics", admin)).status, (await get(k, "/metrics", admin)).status, (await get(k, "/metrics", admin)).status];
-    expect(metrics).toEqual([200, 200, 429]);
+    const after: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      after.push((await get(k, "/health")).status, (await get(k, "/metrics", admin)).status);
+    }
+    expect(after).toEqual([200, 200, 200, 200, 200, 200]);
   });
 
   it("/health répond 503 quand la base est arrêtée", async () => {

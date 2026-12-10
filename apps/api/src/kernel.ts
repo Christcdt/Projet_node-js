@@ -11,7 +11,7 @@ import {
   securityHeaders,
 } from "@carnet/framework/middlewares";
 import config from "./config.ts";
-import { isHealthRoute } from "./controllers/system.ts";
+import { isSystemRoute } from "./controllers/system.ts";
 
 // Une seule instance, partagée avec les contrôleurs : c'est celle que boot() connecte.
 export { database };
@@ -29,7 +29,7 @@ export const kernel = createKernel({
     cors(), // Permet au navigateur de lire les erreurs pour une origine autorisée.
     logger(), // Encadre errors() pour journaliser le statut final.
     errors(), // Convertit les exceptions de la suite en réponses HTTP.
-    rateLimit({ skip: isHealthRoute }), // /health reste joignable pendant une rafale.
+    rateLimit({ skip: isSystemRoute }), // /health et /metrics restent joignables pendant une rafale.
     compression(), // Compresse les réponses de données et laisse les flux intacts.
     body(), // Analyse le corps avant l’appel du contrôleur.
   ],

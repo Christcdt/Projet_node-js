@@ -3,7 +3,6 @@ import { json } from "../http/responses.ts";
 import type { Context, FrameworkConfig, HttpResponse } from "../http/types.ts";
 import type { Next } from "./compose.ts";
 
-
 export type RateLimiter = Readonly<{
   hit(ip: string): { ok: true } | { ok: false; retryAfterMs: number };
   dispose(): void;
@@ -122,7 +121,9 @@ export function rateLimit(options: RateLimitOptions = {}): RateLimitMiddleware {
     if (options.skip?.(ctx)) return next();
 
     const result = limiterFor(ctx.config).hit(clientIp(ctx));
-    return result.ok ? next() : tooManyRequests(result.retryAfterMs);
+    if (result.ok) return next();
+    ctx.metrics?.rateLimited?.();
+    return tooManyRequests(result.retryAfterMs);
   }) as RateLimitMiddleware;
 
   middleware.dispose = (): void => {

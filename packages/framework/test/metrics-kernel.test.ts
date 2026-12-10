@@ -54,7 +54,7 @@ describe("métriques alimentées par les middlewares, pas par les contrôleurs",
     const snapshot = metrics.snapshot();
     expect(snapshot.requests).toBe(6);
     expect(snapshot.byStatus).toEqual({ 200: 3, 404: 1, 429: 2 });
-    
+    expect(snapshot.rateLimited).toBe(2);
     expect(snapshot.latencyMs.p95 >= snapshot.latencyMs.p50).toBe(true);
     expect(snapshot.latencyMs.p50 >= 0).toBe(true);
     // Seule la réponse de 5 Ko dépasse le seuil de 1 Ko : elle seule est comptée, et elle diminue.

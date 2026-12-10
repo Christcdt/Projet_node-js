@@ -2,9 +2,12 @@ import { json } from "@carnet/framework";
 import type { Context, Controller, Executor, MetricsSnapshot } from "@carnet/framework";
 
 export const HEALTH_ROUTE = "system.health";
+export const METRICS_ROUTE = "system.metrics";
 
-// /health ne doit jamais être limité : une rafale ne doit pas rendre le conteneur « unhealthy ».
-export const isHealthRoute = (ctx: Context): boolean => ctx.route.name === HEALTH_ROUTE;
+// Routes d'état hors limite de débit : une rafale ne doit ni rendre le conteneur « unhealthy »,
+// ni empêcher l'admin de lire les métriques qu'elle vient de produire.
+export const isSystemRoute = (ctx: Context): boolean =>
+  ctx.route.name === HEALTH_ROUTE || ctx.route.name === METRICS_ROUTE;
 
 type Options = Readonly<{ healthTimeoutMs?: number }>;
 

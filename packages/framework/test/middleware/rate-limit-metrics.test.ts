@@ -24,6 +24,7 @@ describe("rateLimit et métriques", () => {
     expect(limited).toBe(0);
     expect((await handler(ctx)).status).toBe(429);
     expect((await handler(ctx)).status).toBe(429);
+    expect(limited).toBe(2);
     middleware.dispose();
   });
 
