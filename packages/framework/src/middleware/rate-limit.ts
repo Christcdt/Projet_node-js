@@ -121,7 +121,9 @@ export function rateLimit(options: RateLimitOptions = {}): RateLimitMiddleware {
     if (options.skip?.(ctx)) return next();
 
     const result = limiterFor(ctx.config).hit(clientIp(ctx));
-    return result.ok ? next() : tooManyRequests(result.retryAfterMs);
+    if (result.ok) return next();
+    ctx.metrics?.rateLimited?.();
+    return tooManyRequests(result.retryAfterMs);
   }) as RateLimitMiddleware;
 
   middleware.dispose = (): void => {

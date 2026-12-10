@@ -80,3 +80,6 @@ export type { DeleteBuilder, InsertBuilder, UpdateBuilder } from "./query/write.
 export * from "./auth/token.ts";
 export * from "./auth/password.ts";
 
+export { createMetrics } from "./metrics.ts";
+export type { MetricsCollector, MetricsSnapshot } from "./metrics.ts";
+

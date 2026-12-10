@@ -43,6 +43,7 @@ export type RouteInfo = Readonly<{
 export type Metrics = Readonly<{
   request?: (durationMs: number, status: number) => void;
   compressed?: (originalBytes: number, compressedBytes: number) => void;
+  rateLimited?: () => void;
 }>;
 
 export type ResponseBody =
