@@ -108,3 +108,39 @@ J’ai ajouté le schéma métier et les données de démonstration de l’API :
 - Le seed applique les migrations et écrit ses données dans une transaction. Il s’arrête si les comptes de démonstration sont présents partiellement.
 
 `npm run typecheck` passe après correction des types du hash scrypt et de l’insertion des identifiants.
+
+## Travail réalisé le 5 décembre 2026 — PR3.8
+
+J'ai livré les en-têtes de sécurité, l'outil de migrations et le Dockerfile :
+
+- `packages/framework/src/middleware/security-headers.ts` fusionne `ctx.config.securityHeaders` sur toutes les réponses (y compris les erreurs) : un en-tête posé par un contrôleur a toujours la priorité sur le défaut. Il doit précéder `errors()` dans la pile.
+- `packages/framework/src/query/migrate.ts` applique les fichiers `*.sql` d'un répertoire dans l'ordre, avec un suivi des migrations déjà jouées.
+- `Dockerfile` multi-étapes + `.dockerignore` : build rolldown puis image d'exécution allégée, variables d'environnement lues au démarrage.
+- Le workflow `build.yml` vérifie la compilation en CI.
+
+## Travail réalisé le 5 décembre 2026 — PR4.4 (OPS-01, OPS-02, OPS-04)
+
+J'ai livré le déploiement Docker Compose et le domaine HTTPS :
+
+- `docker-compose.yml` : trois services — PostgreSQL (volume persistant), l'API et Caddy en reverse proxy — avec `restart: unless-stopped` pour le redémarrage automatique après reboot.
+- `Caddyfile` : Caddy termine TLS sur le domaine (`DOMAIN` du `.env`) et sert l'API en HTTPS ; seuls les ports 80/443 sont publiés, PostgreSQL et l'API restent internes.
+- `.env.example` documente `DOMAIN`, `POSTGRES_PASSWORD`, `JWT_SECRET` et les variables facultatives ; le README décrit le budget (VPS OVHcloud + domaine `.fr`), le pare-feu UFW et la vérification `/health` en HTTPS après `sudo reboot`.
+
+## Travail réalisé le 7 décembre 2026 — PR4.7 (STP-01, STP-02)
+
+J'ai livré l'ajout et le déplacement d'étapes dans un carnet :
+
+- `apps/api/src/journeys/steps.ts` : `POST /v1/journeys/{journeyId}/steps` sous `auth()` avec `upload` optionnel (photo). Ajout à la première position libre ou insertion à une position choisie — les étapes suivantes sont décalées dans la même transaction (`position = position + 1`, la contrainte unique est `DEFERRABLE`).
+- Seule la propriétaire peut modifier son carnet : invisible → 404, pas autrice → 403, comme sur PATCH/DELETE. L'étape créée répond 201 avec sa position.
+
+## Travail réalisé le 7 décembre 2026 — PR4.9 (CMT-01, CMT-02)
+
+J'ai livré les commentaires des carnets :
+
+- `apps/api/src/routes/comments.ts` : `GET /v1/journeys/{journeyId}/comments` (lecture sous `optionalAuth`, seuls les non supprimés) et une variante `.html` servie via `respond` — la démonstration de l'ouverture des formats exigée par HTTP-02.
+- `POST /v1/journeys/{journeyId}/comments` sous `auth()` (corps `content` validé) → 201.
+- `DELETE /v1/comments/{commentId}` : suppression logique (`deleted_at`) — le commentaire disparaît des listes mais reste en base. Règle 404/403 identique : invisible → 404, pas l'auteur → 403.
+
+## Travail réalisé le 7 décembre 2026 — PR5.1
+
+J'ai vérifié et complété le README pour qu'un lecteur puisse démarrer : démarrage local (`.env`, `npm run dev`, migrations automatiques), le seed, les endpoints exposés, les vérifications (`typecheck`, tests à 100 %, `check`) et la procédure de mise en production avec Docker et Caddy.
